@@ -1,0 +1,146 @@
+# Declarative per-provider selection rules.
+# Each provider can define multiple rules targeting different tracks & schedules.
+providers:
+  hiring_radar:
+    enabled: true
+    rules:
+      - id: ats_china_ai_labs
+        name: China AI Labs (Local ATS)
+        track: active_job_search
+        enabled: true
+        schedule: "0 */6 * * *"
+        mode: local
+        targets: ["minimax", "bytedance", "tencent"]
+        keywords: ["Agent", "LLM", "Infra", "Harness", "Runtime"]
+        max_items: 25
+        hard_filter:
+          max_posting_age_days: 45
+          exclude_types: ["实习", "intern"]
+        priority: high
+
+      - id: ats_global_remote_ai
+        name: Global Remote AI Engineering
+        track: global_opportunities
+        enabled: true
+        schedule: "0 */12 * * *"
+        mode: board
+        board: "remotive"
+        keywords: ["AI", "Agent", "TypeScript", "Platform"]
+        recent_days: 21
+        no_agency: true
+        max_items: 20
+        hard_filter:
+          max_posting_age_days: 45
+        priority: normal
+
+  boss_ego_lite:
+    enabled: true
+    ego_binary: ego-browser
+    global_limits:
+      max_details_per_day: 20
+      jitter_sec: [10, 20]
+      scroll_steps: 4
+      read_only: true
+      quit_app_after_task: true
+    rules:
+      - id: boss_ai_agent_tier1
+        name: Boss 岗位扫描 · AI Agent (杭州)
+        track: active_job_search
+        enabled: true
+        schedule: "0 10,16 * * 1-5"
+        source_mode: search
+        query: "AI Agent"
+        city: "杭州"
+        max_pages: 1
+        max_items: 12
+        hard_filter:
+          min_salary_k: 35
+          max_hr_active_days: 7
+          block_agencies: true
+        priority: high
+
+      - id: boss_staff_infra_watch
+        name: Boss 岗位扫描 · 架构师 (上海)
+        track: market_benchmark
+        enabled: true
+        schedule: "0 11 * * 2,4"
+        source_mode: search
+        query: "架构师"
+        city: "上海"
+        max_pages: 1
+        max_items: 10
+        hard_filter:
+          min_salary_k: 45
+          max_hr_active_days: 7
+          block_agencies: true
+        priority: normal
+
+      - id: boss_chat_unread
+        name: Boss 我的消息列表 · 未读/待回复打招呼
+        track: active_job_search
+        enabled: true
+        schedule: "*/20 * * * *"
+        source_mode: chat_inbox
+        max_pages: 1
+        max_items: 15
+        chat_filter:
+          unread_only: false
+          awaiting_reply: true
+          initiated_by: all
+          days: 14
+          sync_history: true
+          max_history_sync: 15
+        hard_filter:
+          block_agencies: false
+        priority: watchlist_override
+
+      - id: boss_chat_recent_greet
+        name: Boss 我的消息列表 · 近期对方打招呼与历史对话
+        track: active_job_search
+        enabled: false
+        schedule: "0 12,18 * * *"
+        source_mode: chat_inbox
+        max_pages: 1
+        max_items: 15
+        chat_filter:
+          unread_only: false
+          initiated_by: boss
+          days: 14
+          sync_history: true
+          max_history_sync: 10
+        hard_filter:
+          block_agencies: false
+        priority: watchlist_override
+
+  csv_import:
+    enabled: true
+    watch_dir: data/inputs/csv
+    rules:
+      - id: referral_csv_default
+        name: Referral & Curated CSV Sheets
+        track: active_job_search
+        enabled: true
+        schedule: "*/30 * * * *"
+        column_map:
+          company: ["company", "Company", "公司", "公司名称"]
+          title: ["title", "position", "Role", "岗位", "职位", "职位名称"]
+          city: ["city", "location", "Location", "城市", "地点"]
+          salary: ["salary", "comp", "薪资"]
+          url: ["url", "link", "Link", "链接"]
+          description: ["description", "jd", "JD", "notes", "职位描述", "备注"]
+          job_type: ["type", "job_type", "类型"]
+        priority: high
+
+  url_watch:
+    enabled: true
+    rules:
+      - id: hn_whoishiring_rss
+        name: Hacker News & Direct Career Feeds
+        track: strategic_company_watch
+        enabled: false
+        schedule: "0 9 * * *"
+        urls:
+          - "https://hnrss.org/newest?q=hiring+agent"
+        keywords: ["agent", "typescript", "systems", "staff"]
+        max_items: 15
+        priority: normal

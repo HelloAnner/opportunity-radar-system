@@ -1,0 +1,31 @@
+# Evaluation rubric used by LLM Scorer (and heuristic fallback when no API key is configured).
+kanban_threshold: 65
+base_score: 42
+
+positive_signals:
+  - { keyword: "agent", weight: 14, label: "AI Agent domain match" }
+  - { keyword: "llm", weight: 10, label: "LLM application/infra" }
+  - { keyword: "mcp", weight: 12, label: "MCP / tool protocol" }
+  - { keyword: "runtime", weight: 10, label: "Agent or system runtime" }
+  - { keyword: "harness", weight: 10, label: "Evaluation / harness engineering" }
+  - { keyword: "typescript", weight: 10, label: "TypeScript stack match" }
+  - { keyword: "python", weight: 7, label: "Python stack match" }
+  - { keyword: "infra", weight: 9, label: "Infrastructure scope" }
+  - { keyword: "platform", weight: 7, label: "Platform engineering" }
+  - { keyword: "staff", weight: 8, label: "Senior/Staff seniority" }
+  - { keyword: "架构", weight: 9, label: "Architecture leadership" }
+  - { keyword: "远程", weight: 6, label: "Remote friendly" }
+  - { keyword: "remote", weight: 6, label: "Remote friendly" }
+  - { keyword: "ai", weight: 6, label: "AI product focus" }
+
+negative_signals:
+  - { keyword: "外包", weight: -35, label: "Outsourcing signal" }
+  - { keyword: "驻场", weight: -30, label: "Onsite outsourcing" }
+  - { keyword: "996", weight: -25, label: "Severe overtime signal" }
+  - { keyword: "单休", weight: -25, label: "Single-day weekend" }
+  - { keyword: "纯运维", weight: -15, label: "Pure ops maintenance" }
+
+bonuses:
+  cross_source_match: 12
+  fresh_posting_under_7d: 6
+  high_priority_rule: 5

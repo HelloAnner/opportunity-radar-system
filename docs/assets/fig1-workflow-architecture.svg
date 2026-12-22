@@ -1,0 +1,202 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 492" width="820" height="492">
+  <defs>
+    <marker id="arr-muted" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="6.5" markerHeight="5.5" orient="auto">
+      <path d="M1,1 L8.5,4 L1,7" fill="none" stroke="#6E6B64" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="6.5" markerHeight="5.5" orient="auto">
+      <path d="M1,1 L8.5,4 L1,7" fill="none" stroke="#1B7F5C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arr-lavender" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="6.5" markerHeight="5.5" orient="auto">
+      <path d="M1,1 L8.5,4 L1,7" fill="none" stroke="#6D4DC7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="6.5" markerHeight="5.5" orient="auto">
+      <path d="M1,1 L8.5,4 L1,7" fill="none" stroke="#3B76B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <!-- Warm Stone Outer Gallery Mat -->
+  <rect x="0" y="0" width="820" height="492" fill="#E8E5DC"/>
+  <!-- Cream-White Rounded Inner Stage -->
+  <rect x="16" y="16" width="788" height="460" rx="14" fill="#FAF9F5"/>
+
+  <!-- Stage Header & Compact Legend -->
+  <text x="34" y="42" font-family="Helvetica Neue, Inter, sans-serif" font-size="13.5" font-weight="700" fill="#1F1E1C">Local-First Opportunity Radar: End-to-End Workflow</text>
+  <text x="34" y="58" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.0" fill="#6E6B64">Multi-provider rule ingestion, file-backed state machine, Telegram HITL triage, and post-pool web research</text>
+
+  <rect x="546" y="30" width="242" height="28" rx="8" fill="#EAE7DF"/>
+  <circle cx="562" cy="44" r="4" fill="#3B76B8"/>
+  <text x="571" y="47.5" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.2" fill="#1F1E1C">Ingestion / Queue</text>
+  <circle cx="660" cy="44" r="4" fill="#6D4DC7"/>
+  <text x="669" y="47.5" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.2" fill="#1F1E1C">LLM Agent</text>
+  <circle cx="729" cy="44" r="4" fill="#1B7F5C"/>
+  <text x="738" y="47.5" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.2" fill="#1F1E1C">Pool / Intel</text>
+
+  <!-- ================= LEFT ZONE: Multi-Provider Ingestion ================= -->
+  <rect x="32" y="72" width="224" height="258" rx="12" fill="#EAE7DF"/>
+  <text x="144" y="92" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="11.6" font-weight="700" fill="#1F1E1C">Rule-Driven Providers</text>
+
+  <!-- Provider 1: boss-agent-cli -->
+  <rect x="40" y="108" width="50" height="36" rx="6" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.1"/>
+  <text x="65" y="123" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" font-weight="700" fill="#1F1E1C">rules</text>
+  <text x="65" y="135" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="7.6" fill="#6E6B64">boss/*.yml</text>
+  <line x1="90" y1="126" x2="100" y2="126" stroke="#6E6B64" stroke-width="1.2" marker-end="url(#arr-muted)"/>
+
+  <rect x="102" y="102" width="144" height="48" rx="8" fill="#EAF2FB" stroke="#3B76B8" stroke-width="1.35"/>
+  <text x="174" y="118" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">boss-agent-cli</text>
+  <text x="174" y="131" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" fill="#5C5A54">Read-only JSON · ego lite auth</text>
+  <text x="174" y="143" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.1" fill="#3B76B8">--welfare · --active 3d</text>
+
+  <!-- Provider 2: Hiring-Radar -->
+  <rect x="40" y="164" width="50" height="36" rx="6" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.1"/>
+  <text x="65" y="179" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" font-weight="700" fill="#1F1E1C">rules</text>
+  <text x="65" y="191" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="7.6" fill="#6E6B64">ats/*.yml</text>
+  <line x1="90" y1="182" x2="100" y2="182" stroke="#6E6B64" stroke-width="1.2" marker-end="url(#arr-muted)"/>
+
+  <rect x="102" y="158" width="144" height="48" rx="8" fill="#EAF2FB" stroke="#3B76B8" stroke-width="1.35"/>
+  <text x="174" y="174" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">Hiring-Radar</text>
+  <text x="174" y="187" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" fill="#5C5A54">Zero-auth ATS · 90k directory</text>
+  <text x="174" y="199" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.1" fill="#3B76B8">Feishu · Moka · Ashby · GH</text>
+
+  <!-- Provider 3: CSV Import -->
+  <rect x="40" y="219" width="50" height="34" rx="6" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.1"/>
+  <text x="65" y="233" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" font-weight="700" fill="#1F1E1C">rule</text>
+  <text x="65" y="244" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="7.6" fill="#6E6B64">schema</text>
+  <line x1="90" y1="236" x2="100" y2="236" stroke="#6E6B64" stroke-width="1.2" marker-end="url(#arr-muted)"/>
+
+  <rect x="102" y="214" width="144" height="44" rx="8" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.2"/>
+  <text x="174" y="232" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.5" font-weight="700" fill="#1F1E1C">CSV Batch Import</text>
+  <text x="174" y="246" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" fill="#5C5A54">Curated sheets &amp; referral lists</text>
+
+  <!-- Provider 4: URL Watchlist -->
+  <rect x="40" y="271" width="50" height="34" rx="6" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.1"/>
+  <text x="65" y="285" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" font-weight="700" fill="#1F1E1C">rule</text>
+  <text x="65" y="296" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="7.6" fill="#6E6B64">watch</text>
+  <line x1="90" y1="288" x2="100" y2="288" stroke="#6E6B64" stroke-width="1.2" marker-end="url(#arr-muted)"/>
+
+  <rect x="102" y="266" width="144" height="44" rx="8" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.2"/>
+  <text x="174" y="284" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.5" font-weight="700" fill="#1F1E1C">URL Watchlist + Ext.</text>
+  <text x="174" y="298" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" fill="#5C5A54">Direct career pages · RSS · custom</text>
+
+  <!-- Collector Bus into Queue -->
+  <path d="M246,126 H256 M246,182 H256 M246,236 H256 M246,288 H256 M256,126 V288" fill="none" stroke="#6E6B64" stroke-width="1.3"/>
+  <line x1="256" y1="202" x2="280" y2="202" stroke="#6E6B64" stroke-width="1.4" marker-end="url(#arr-muted)"/>
+
+  <!-- ================= RIGHT MAIN ZONE: File-Backed Core Pipeline ================= -->
+  <rect x="272" y="72" width="516" height="258" rx="12" fill="#EAE7DF"/>
+  <text x="286" y="95" font-family="Helvetica Neue, Inter, sans-serif" font-size="11.6" font-weight="700" fill="#1F1E1C">File-Backed Triage Pipeline</text>
+  <text x="286" y="109" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#6E6B64">Local Markdown + YAML frontmatter (zero DB)</text>
+
+  <!-- Stage 1: 01_queue/ -->
+  <text x="336" y="146" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.6" fill="#6E6B64">FILE · 01_queue/</text>
+  <rect x="284" y="154" width="104" height="96" rx="9" fill="#EAF2FB" stroke="#3B76B8" stroke-width="1.4"/>
+  <text x="336" y="175" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">Input Queue</text>
+  <text x="336" y="189" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">&amp; Hard Filter</text>
+  <text x="336" y="206" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.0" fill="#5C5A54">2-key dedup · agency</text>
+  <text x="336" y="218" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.0" fill="#5C5A54">block · active &lt;= 7d</text>
+  <rect x="294" y="226" width="84" height="17" rx="5" fill="#E4F2EC"/>
+  <text x="336" y="238" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.4" font-weight="700" fill="#145C42">0 tokens (-70%)</text>
+
+  <line x1="388" y1="202" x2="404" y2="202" stroke="#6E6B64" stroke-width="1.35" marker-end="url(#arr-muted)"/>
+
+  <!-- Stage 2: LLM Evaluator -->
+  <text x="458" y="146" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.6" fill="#6E6B64">FILE · cv.md + rubric</text>
+  <rect x="406" y="154" width="104" height="96" rx="9" fill="#F2EEFD" stroke="#6D4DC7" stroke-width="1.45"/>
+  <text x="458" y="175" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">LLM Scorer</text>
+  <text x="458" y="189" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">&amp; Evaluator</text>
+  <text x="458" y="206" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.0" fill="#5C5A54">0-100 fit score · pros</text>
+  <text x="458" y="218" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.0" fill="#5C5A54">red flags · gap check</text>
+  <rect x="416" y="226" width="84" height="17" rx="5" fill="#FFFFFF"/>
+  <text x="458" y="238" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.4" font-weight="700" fill="#6D4DC7">pass score &gt;= 70</text>
+
+  <line x1="510" y1="202" x2="526" y2="202" stroke="#6E6B64" stroke-width="1.35" marker-end="url(#arr-muted)"/>
+
+  <!-- Telegram Human-in-the-Loop perched above Kanban -->
+  <rect x="528" y="84" width="114" height="44" rx="8" fill="#FFFFFF" stroke="#3B76B8" stroke-width="1.4"/>
+  <text x="585" y="102" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.4" font-weight="700" fill="#1F1E1C">Human · Telegram</text>
+  <text x="585" y="117" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.4" fill="#3B76B8">[Pool] [Watch] [Drop]</text>
+  <line x1="585" y1="128" x2="585" y2="152" stroke="#3B76B8" stroke-width="1.4" marker-end="url(#arr-blue)"/>
+
+  <!-- Stage 3: 02_kanban/ -->
+  <rect x="528" y="154" width="114" height="96" rx="9" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.35"/>
+  <rect x="528" y="154" width="114" height="24" rx="9" fill="#FAF9F5"/>
+  <line x1="528" y1="178" x2="642" y2="178" stroke="#D6D2C7" stroke-width="1.0"/>
+  <text x="585" y="170" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.4" font-weight="700" fill="#1F1E1C">Kanban Pending</text>
+  <text x="585" y="193" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.4" fill="#6E6B64">FILE · 02_kanban/</text>
+  <line x1="538" y1="201" x2="632" y2="201" stroke="#EAE7DF" stroke-width="1.0"/>
+  <text x="585" y="216" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.9" fill="#5C5A54">Shortlist cards +</text>
+  <text x="585" y="229" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.9" fill="#5C5A54">cross-source badges</text>
+  <text x="585" y="242" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.4" fill="#6E6B64">awaiting user tap</text>
+
+  <!-- Drop branch to 99_archive/ -->
+  <line x1="585" y1="250" x2="585" y2="286" stroke="#6E6B64" stroke-width="1.2" stroke-dasharray="3.5,2.5" marker-end="url(#arr-muted)"/>
+  <text x="593" y="273" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.5" fill="#6E6B64">[Drop]</text>
+  <rect x="524" y="288" width="122" height="28" rx="6" fill="#FAF9F5" stroke="#B8B3A6" stroke-width="1.15" stroke-dasharray="4,2.5"/>
+  <text x="585" y="305" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.4" fill="#5C5A54">99_archive/ (90d)</text>
+
+  <!-- Approve arrow to 03_pool/ -->
+  <line x1="642" y1="202" x2="670" y2="202" stroke="#1B7F5C" stroke-width="1.5" marker-end="url(#arr-emerald)"/>
+  <text x="656" y="193" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.5" font-weight="700" fill="#145C42">Pool</text>
+
+  <!-- Stage 4: 03_pool/ -->
+  <text x="724" y="146" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.6" fill="#145C42">FILE · 03_pool/</text>
+  <rect x="672" y="154" width="104" height="96" rx="9" fill="#E4F2EC" stroke="#1B7F5C" stroke-width="1.55"/>
+  <text x="724" y="175" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">Follow-Up</text>
+  <text x="724" y="189" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">Pool</text>
+  <text x="724" y="206" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.0" fill="#145C42">Top 5-10% approved</text>
+  <text x="724" y="218" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.0" fill="#145C42">ready for deep dive</text>
+  <rect x="682" y="226" width="84" height="17" rx="5" fill="#FFFFFF"/>
+  <text x="724" y="238" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.2" fill="#145C42">atomic move</text>
+
+  <!-- ================= BOTTOM LEFT: Failure Guards (Archetype A Hollow Rings) ================= -->
+  <rect x="32" y="352" width="224" height="108" rx="12" fill="#FAF9F5" stroke="#B8B3A6" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="48" y="372" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.6" font-weight="700" fill="#B83B35">Designed-Against Failure Modes</text>
+
+  <circle cx="50" cy="392" r="5" fill="#FAF9F5" stroke="#B83B35" stroke-width="1.8"/>
+  <text x="62" y="395.5" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.3" fill="#1F1E1C">Boss CAPTCHA -&gt; halt &amp; alert TG</text>
+
+  <circle cx="50" cy="417" r="5" fill="#FAF9F5" stroke="#B83B35" stroke-width="1.8"/>
+  <text x="62" y="420.5" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.3" fill="#1F1E1C">&gt;45d ATS sighting -&gt; ghost-job flag</text>
+
+  <circle cx="50" cy="442" r="5" fill="#FAF9F5" stroke="#B83B35" stroke-width="1.8"/>
+  <text x="62" y="445.5" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.3" fill="#1F1E1C">No blind search before human tap</text>
+
+  <!-- ================= BOTTOM CENTER: Post-Pool Research Feedback Loop ================= -->
+  <!-- Trigger route from 03_pool/ down & left into Research Loop -->
+  <path d="M724,250 V336 Q724,342 718,342 H542 Q536,342 536,348 V352" fill="none" stroke="#6D4DC7" stroke-width="1.5" marker-end="url(#arr-lavender)"/>
+  <rect x="676" y="294" width="96" height="18" rx="5" fill="#F2EEFD" stroke="#6D4DC7" stroke-width="0.9"/>
+  <text x="724" y="306" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.1" font-weight="700" fill="#6D4DC7">pool_queued</text>
+
+  <!-- Return arrow up from Research Loop into LLM Scorer / Agent -->
+  <path d="M458,352 V253" fill="none" stroke="#6D4DC7" stroke-width="1.5" marker-end="url(#arr-lavender)"/>
+  <rect x="415" y="294" width="86" height="18" rx="5" fill="#F2EEFD" stroke="#6D4DC7" stroke-width="0.9"/>
+  <text x="458" y="306" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.2" font-weight="700" fill="#6D4DC7">tool / search</text>
+
+  <rect x="272" y="352" width="356" height="108" rx="12" fill="#F2EEFD" stroke="#6D4DC7" stroke-width="1.45"/>
+  <text x="288" y="373" font-family="Helvetica Neue, Inter, sans-serif" font-size="11.2" font-weight="700" fill="#1F1E1C">Post-Pool Agent Research Loop</text>
+  <text x="288" y="389" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.8" fill="#6D4DC7">key: company_name + position_name</text>
+  <text x="288" y="407" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.2" fill="#5C5A54">Bounded &lt;= 6 web searches (90s timeout):</text>
+  <text x="288" y="421" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.2" fill="#5C5A54">funding, layoffs, engineering culture,</text>
+  <text x="288" y="435" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.2" fill="#5C5A54">comp bands &amp; tailored outreach angle</text>
+  <text x="288" y="451" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.6" font-weight="700" fill="#6D4DC7">Strict citation rule: no source = UNVERIFIED</text>
+
+  <!-- Mini Raw -> Intel transformation graphic inside Lavender Loop -->
+  <rect x="480" y="386" width="54" height="38" rx="7" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.2"/>
+  <text x="507" y="403" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" font-weight="700" fill="#1F1E1C">Raw</text>
+  <text x="507" y="416" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.8" fill="#6E6B64">lead</text>
+  <line x1="534" y1="405" x2="554" y2="405" stroke="#6D4DC7" stroke-width="1.4" marker-end="url(#arr-lavender)"/>
+  <rect x="556" y="386" width="60" height="38" rx="7" fill="#E4F2EC" stroke="#1B7F5C" stroke-width="1.4"/>
+  <text x="586" y="403" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" font-weight="700" fill="#145C42">Verified</text>
+  <text x="586" y="416" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.8" fill="#145C42">intel</text>
+
+  <!-- Arrow from Research Loop to 04_dossiers/ -->
+  <line x1="628" y1="406" x2="646" y2="406" stroke="#1B7F5C" stroke-width="1.5" marker-end="url(#arr-emerald)"/>
+
+  <!-- ================= BOTTOM RIGHT: 04_dossiers/ Output ================= -->
+  <rect x="648" y="352" width="140" height="108" rx="12" fill="#E4F2EC" stroke="#1B7F5C" stroke-width="1.55"/>
+  <text x="718" y="372" text-anchor="middle" font-family="Maple Mono NF CN, JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="#145C42">FILE · 04_dossiers/</text>
+  <text x="718" y="392" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="11.2" font-weight="700" fill="#1F1E1C">Actionable Brief</text>
+  <text x="718" y="410" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.1" fill="#145C42">Cited company report</text>
+  <text x="718" y="423" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.1" fill="#145C42">+ 3 interview angles</text>
+  <rect x="662" y="433" width="112" height="18" rx="5" fill="#FFFFFF"/>
+  <text x="718" y="445" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="8.5" font-weight="700" fill="#1B7F5C">Reply to Telegram</text>
+</svg>

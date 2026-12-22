@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 388" width="820" height="388">
+  <defs>
+    <marker id="arr-muted" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="6.5" markerHeight="5.5" orient="auto">
+      <path d="M1,1 L8.5,4 L1,7" fill="none" stroke="#6E6B64" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <!-- Warm Stone Outer Gallery Mat -->
+  <rect x="0" y="0" width="820" height="388" fill="#E8E5DC"/>
+  <!-- Cream-White Rounded Inner Stage -->
+  <rect x="16" y="16" width="788" height="356" rx="14" fill="#FAF9F5"/>
+
+  <!-- ================= NESTED LOOP 3: Outer Calibration Loop ================= -->
+  <rect x="38" y="34" width="744" height="276" rx="14" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.15"/>
+
+  <!-- ================= NESTED LOOP 2: Middle Triage & Research Loop ================= -->
+  <rect x="54" y="48" width="498" height="248" rx="12" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.15"/>
+
+  <!-- ================= NESTED LOOP 1: Inner Ingestion & Filter Loop ================= -->
+  <rect x="70" y="62" width="248" height="220" rx="10" fill="#FFFFFF" stroke="#9C978B" stroke-width="1.15"/>
+
+  <!-- Loop 1 Headings & Nodes -->
+  <text x="86" y="86" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.6" fill="#6E6B64">Inner loop · ingestion</text>
+  <text x="86" y="108" font-family="Helvetica Neue, Inter, sans-serif" font-size="12.8" font-weight="700" fill="#1F1E1C">Is this lead active</text>
+  <text x="86" y="125" font-family="Helvetica Neue, Inter, sans-serif" font-size="12.8" font-weight="700" fill="#1F1E1C">and non-duplicate?</text>
+
+  <rect x="86" y="142" width="122" height="34" rx="7" fill="#EAF2FB" stroke="#3B76B8" stroke-width="1.4"/>
+  <text x="147" y="163" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">Run provider rules</text>
+
+  <!-- Inner check arrow down -->
+  <path d="M208,159 H230 Q236,159 236,165 V198" fill="none" stroke="#6E6B64" stroke-width="1.3" marker-end="url(#arr-muted)"/>
+  <text x="245" y="192" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.6" fill="#6E6B64">Queue</text>
+
+  <!-- Inner return arrow up -->
+  <path d="M148,224 H114 Q108,224 108,218 V180" fill="none" stroke="#6E6B64" stroke-width="1.3" marker-end="url(#arr-muted)"/>
+  <text x="116" y="196" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.2" fill="#6E6B64">Circuit halt</text>
+
+  <rect x="148" y="202" width="156" height="64" rx="8" fill="#EAE7DF" stroke="#9C978B" stroke-width="1.1"/>
+  <text x="226" y="222" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">0-token filter + LLM</text>
+  <text x="226" y="238" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#5C5A54">2-key dedup, active &lt;= 7d,</text>
+  <text x="226" y="252" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#5C5A54">score &gt;= 70 -&gt; 02_kanban/</text>
+
+  <!-- Loop 2 Headings & Nodes -->
+  <text x="336" y="86" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.6" fill="#6E6B64">Middle loop · triage &amp; research</text>
+  <text x="336" y="108" font-family="Helvetica Neue, Inter, sans-serif" font-size="12.8" font-weight="700" fill="#1F1E1C">What is hidden</text>
+  <text x="336" y="125" font-family="Helvetica Neue, Inter, sans-serif" font-size="12.8" font-weight="700" fill="#1F1E1C">behind the JD?</text>
+
+  <!-- Middle arrow right & down -->
+  <path d="M318,159 H456 Q462,159 462,165 V198" fill="none" stroke="#6E6B64" stroke-width="1.3" marker-end="url(#arr-muted)"/>
+  <text x="336" y="151" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.6" fill="#6E6B64">TG tap [Pool] -&gt; 03_pool/</text>
+
+  <!-- Middle return arrow left -->
+  <line x1="378" y1="234" x2="324" y2="234" stroke="#6E6B64" stroke-width="1.3" marker-end="url(#arr-muted)"/>
+  <text x="351" y="218" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#6E6B64">Cited</text>
+  <text x="351" y="229" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#6E6B64">dossier</text>
+
+  <rect x="380" y="202" width="156" height="64" rx="8" fill="#F2EEFD" stroke="#6D4DC7" stroke-width="1.3"/>
+  <text x="458" y="222" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#1F1E1C">Pool search worker</text>
+  <text x="458" y="238" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#5C5A54">&lt;= 6 web queries per role</text>
+  <text x="458" y="252" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#5C5A54">raw lead -&gt; 04_dossiers/</text>
+
+  <!-- Loop 3 Headings & Nodes -->
+  <text x="570" y="86" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.6" fill="#6E6B64">Outer loop · calibration</text>
+  <text x="570" y="108" font-family="Helvetica Neue, Inter, sans-serif" font-size="12.8" font-weight="700" fill="#1F1E1C">Why did noise</text>
+  <text x="570" y="125" font-family="Helvetica Neue, Inter, sans-serif" font-size="12.8" font-weight="700" fill="#1F1E1C">reach Telegram?</text>
+
+  <!-- Outer arrow -->
+  <path d="M552,159 H682 Q688,159 688,165 V198" fill="none" stroke="#6E6B64" stroke-width="1.3" marker-end="url(#arr-muted)"/>
+  <text x="570" y="151" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.6" fill="#6E6B64">Drops &amp; muted firms</text>
+
+  <!-- Rule update return arrow -->
+  <line x1="608" y1="234" x2="558" y2="234" stroke="#6E6B64" stroke-width="1.3" marker-end="url(#arr-muted)"/>
+  <text x="583" y="218" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#6E6B64">Tighter</text>
+  <text x="583" y="229" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#6E6B64">rules</text>
+
+  <rect x="610" y="202" width="156" height="64" rx="8" fill="#E4F2EC" stroke="#1B7F5C" stroke-width="1.35"/>
+  <text x="688" y="222" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.8" font-weight="700" fill="#145C42">Rule &amp; rubric tuning</text>
+  <text x="688" y="238" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#145C42">update rules/*.yml,</text>
+  <text x="688" y="252" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="9.4" fill="#145C42">aliases &amp; profile/rubric</text>
+
+  <!-- ================= BOTTOM TIMESCALE AXIS ================= -->
+  <line x1="54" y1="336" x2="772" y2="336" stroke="#6E6B64" stroke-width="1.2" marker-end="url(#arr-muted)"/>
+  <text x="194" y="328" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.4" font-weight="700" fill="#1F1E1C">Every 6h / 1-2x daily</text>
+  <text x="458" y="328" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.4" font-weight="700" fill="#1F1E1C">Daily (3-min TG batch)</text>
+  <text x="688" y="328" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.4" font-weight="700" fill="#1F1E1C">Weekly review</text>
+
+  <text x="410" y="356" text-anchor="middle" font-family="Helvetica Neue, Inter, sans-serif" font-size="10.0" fill="#6E6B64">Each outer loop catches signal drift that the loop inside it cannot see</text>
+</svg>

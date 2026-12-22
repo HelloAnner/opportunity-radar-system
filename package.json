@@ -1,0 +1,32 @@
+{
+  "name": "opportunity-radar-system",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first, file-backed TypeScript Opportunity Radar with open-source provider integration, Telegram HITL, post-pool web research, and Web Kanban workbench.",
+  "scripts": {
+    "dev:server": "tsx watch src/cli.ts serve",
+    "dev:web": "npm --prefix web run dev",
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "npm --prefix web run build",
+    "build": "npm run build:server && npm run build:web",
+    "start": "tsx src/cli.ts serve",
+    "cli": "tsx src/cli.ts",
+    "providers:install": "tsx src/cli.ts providers install",
+    "providers:doctor": "tsx src/cli.ts providers doctor",
+    "pipeline:run": "tsx src/cli.ts run",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@types/nodemailer": "^8.0.2",
+    "nodemailer": "^10.6.8",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.5",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.7"
+  }
+}

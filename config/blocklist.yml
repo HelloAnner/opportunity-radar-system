@@ -1,0 +1,19 @@
+# Zero-token deterministic blocklist (muted companies + outsourcing / agency signals).
+muted_companies: []
+
+agency_keywords:
+  - "外包"
+  - "劳务派遣"
+  - "驻场"
+  - "猎头"
+  - "人力外包"
+  - "staffing agency"
+  - "recruiting agency"
+  - "headhunter"
+
+title_exclude_keywords:
+  - "销售代表"
+  - "电销"
+  - "电话销售"
+  - "实习生"
+  - "intern"

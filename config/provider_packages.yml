@@ -1,0 +1,15 @@
+# Installable open-source provider catalog.
+# Managed via `npm run providers:install` or the Web UI Providers panel.
+packages:
+  - id: hiring-radar
+    name: Hiring-Radar
+    description: Zero-auth official ATS scanner covering 24 global ATS engines + 170 China company portals (Feishu Hire, Moka, Beisen).
+    repo_url: https://github.com/simonlin1212/Hiring-Radar.git
+    install_type: git_uv_requirements
+    install_dir: vendor/Hiring-Radar
+    entrypoint: vendor/Hiring-Radar/.venv/bin/python
+    script_path: vendor/Hiring-Radar/hiring_radar.py
+    requirements_file: requirements.txt
+    post_install_cmd: ["vendor/Hiring-Radar/.venv/bin/python", "vendor/Hiring-Radar/hiring_radar.py", "--version"]
+    health_cmd: ["vendor/Hiring-Radar/.venv/bin/python", "vendor/Hiring-Radar/hiring_radar.py", "--version"]
+    provider_type: hiring_radar

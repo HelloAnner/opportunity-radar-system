@@ -1,0 +1,64 @@
+# Dependencies
+node_modules/
+web/node_modules/
+.pnp/
+.pnp.js
+
+# Build & compilation artifacts
+dist/
+web/dist/
+build/
+out/
+*.tsbuildinfo
+*.js.map
+*.mjs.map
+*.cjs.map
+*.d.ts.map
+
+# Python / vendor runtimes
+vendor/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local runtime data & secrets
+data/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.db
+*.pid
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Rendered / binary media artifacts (commit vector SVG source only)
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.pdf
+
+# Caches, test coverage & temp files
+coverage/
+.vite/
+.cache/
+.turbo/
+*.tmp
+*.tmp.*
+*.bak
+
+# OS & editor files
+.DS_Store
+AppleDouble
+.LSOverride
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
