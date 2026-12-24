@@ -32,7 +32,7 @@ npm run start
 - **Telegram HITL Bot** (standby when unset):
   - `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID`
 - **Server Port / Host**:
-  - `PORT=4318` (default), `HOST=127.0.0.1` (default; set `HOST=0.0.0.0` to access over Tailscale from `1001`)
+  - `PORT=4318` (default), `HOST=127.0.0.1` (default; set `HOST=0.0.0.0` to access over LAN or Tailscale)
 
 ## Boss Zhipin Setup (Ego Lite Human-Like Browser Mode)
 

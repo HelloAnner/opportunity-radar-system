@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT_DIR="/Volumes/d/Users/anner/opportunity-radar-system"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 LOG_DIR="$PROJECT_DIR/data/logs"
 PID_FILE="$LOG_DIR/server.pid"
 LOG_FILE="$LOG_DIR/server.log"
-NODE_BIN="/Users/anner/.nvm/versions/node/v22.23.1/bin/node"
+
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
+if [ -n "${NODE_BIN:-}" ] && [ -x "$NODE_BIN" ]; then
+  RESOLVED_NODE="$NODE_BIN"
+elif command -v node >/dev/null 2>&1; then
+  RESOLVED_NODE="$(command -v node)"
+else
+  RESOLVED_NODE="$(ls -1d "$HOME"/.nvm/versions/node/v*/bin/node 2>/dev/null | tail -n 1 || true)"
+fi
 
 mkdir -p "$LOG_DIR"
 
@@ -26,14 +35,19 @@ start_svc() {
     return 0
   fi
 
+  if [ -z "${RESOLVED_NODE:-}" ] || [ ! -x "$RESOLVED_NODE" ]; then
+    echo "Error: node binary not found. Set NODE_BIN or add node to PATH." >&2
+    exit 1
+  fi
+
   cd "$PROJECT_DIR"
-  export PATH="/Users/anner/.nvm/versions/node/v22.23.1/bin:/Users/anner/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  export PATH="$(dirname "$RESOLVED_NODE"):$PATH"
   export HOST="${HOST:-0.0.0.0}"
   export PORT="${PORT:-4318}"
   export RADAR_ROOT_DIR="$PROJECT_DIR"
   export RADAR_DATA_DIR="${RADAR_DATA_DIR:-$PROJECT_DIR/data}"
 
-  nohup "$NODE_BIN" "$PROJECT_DIR/dist/cli.js" serve </dev/null >>"$LOG_FILE" 2>&1 &
+  nohup "$RESOLVED_NODE" "$PROJECT_DIR/dist/cli.js" serve </dev/null >>"$LOG_FILE" 2>&1 &
   local pid=$!
   echo "$pid" > "$PID_FILE"
   disown "$pid" 2>/dev/null || true

@@ -509,24 +509,24 @@ describe("File-backed Opportunity Radar Core", () => {
     // 3. Extract multi-turn dialogue ("我" vs recruiter) + embedded jobDesc card
     const extracted = extractBossChatMessagesAndJob([
       {
-        from: "周女士",
+        from: "示例联系人",
         type: "招呼",
         text: "",
         timestamp: 1797587362179,
         body: {
           jobDesc: {
             title: "端侧智能体运行时架构师",
-            company: "蚂蚁灵波智能",
+            company: "示例AI科技",
             city: "上海 浦东新区",
             salary: "50-80K",
             content: "负责端侧智能体 MCP/Skill 运行时设计。",
             bottomText: "12月18日 向你发起的沟通",
-            url: "bosszp://bosszhipin.app/openwith?type=jobview&jid=595955776&securityId=jobSec123",
+            url: "bosszp://bosszhipin.app/openwith?type=jobview&jid=10000001&securityId=jobSec123",
           },
         },
       },
       { from: "我", type: "文本", text: "你好，方便发下团队技术栈吗？", timestamp: 1797587400000 },
-      { from: "周女士", type: "文本", text: "好的，这边主要自研端侧 Agent 框架", timestamp: 1797587500000 },
+      { from: "示例联系人", type: "文本", text: "好的，这边主要自研端侧 Agent 框架", timestamp: 1797587500000 },
     ]);
 
     expect(extracted.jobDesc?.title).toBe("端侧智能体运行时架构师");
@@ -542,16 +542,16 @@ describe("File-backed Opportunity Radar Core", () => {
       rule_id: "boss_chat_unread",
       track: "active_job_search",
       priority: "watchlist_override",
-      source_job_id: "job_chat_595955776",
-      company: "蚂蚁灵波智能 (BOSS直聘猎头)",
+      source_job_id: "job_chat_10000001",
+      company: "示例AI科技 (猎头)",
       title: extracted.jobDesc!.title!,
       city: extracted.jobDesc!.city!,
       salary: extracted.jobDesc!.salary!,
-      description: `Recruiter: 周女士 · 猎头顾问\n\n${extracted.jobDesc!.content!}`,
+      description: `Recruiter: 示例联系人 · 猎头顾问\n\n${extracted.jobDesc!.content!}`,
       initial_conversation: extracted.messages,
       boss_meta: {
         source_kind: "chat_inbox",
-        friend_uid: "603845474",
+        friend_uid: "u_test_001",
         unread_count: 1,
         initiated_by: "对方主动",
       },
@@ -576,8 +576,8 @@ describe("File-backed Opportunity Radar Core", () => {
       rule_id: "boss_chat_unread",
       track: "active_job_search",
       priority: "watchlist_override",
-      source_job_id: "job_chat_595955776",
-      company: "蚂蚁灵波智能 (BOSS直聘猎头)",
+      source_job_id: "job_chat_10000001",
+      company: "示例AI科技 (猎头)",
       title: extracted.jobDesc!.title!,
       initial_conversation: [
         ...extracted.messages,
