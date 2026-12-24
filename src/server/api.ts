@@ -41,6 +41,10 @@ const MIME_TYPES: Record<string, string> = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
 };
@@ -62,7 +66,7 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > 5 * 1024 * 1024) throw new Error("Payload exceeds 5 MB limit");
+    if (total > 16 * 1024 * 1024) throw new Error("Payload exceeds 16 MB limit");
     chunks.push(buf);
   }
   const text = Buffer.concat(chunks).toString("utf8").trim();
@@ -410,13 +414,103 @@ export function createRadarServer(deps: ServerDeps): http.Server {
         return;
       }
 
+      // ---- Serve Uploaded Chat Images ----
+      const chatImgMatch = pathname.match(/^\/api\/uploads\/chat\/([^/]+)$/);
+      if (method === "GET" && chatImgMatch) {
+        const safeName = path.basename(decodeURIComponent(chatImgMatch[1]!));
+        const imgDir = path.join(store.paths.dataDir, "uploads", "chat");
+        const imgPath = path.resolve(imgDir, safeName);
+        if (!imgPath.startsWith(imgDir) || !fs.existsSync(imgPath)) {
+          return sendJson(res, 404, { error: "Image not found" });
+        }
+        const ext = path.extname(imgPath).toLowerCase();
+        res.writeHead(200, {
+          "content-type": MIME_TYPES[ext] ?? "application/octet-stream",
+          "cache-control": "public, max-age=86400",
+        });
+        fs.createReadStream(imgPath).pipe(res);
+        return;
+      }
+
+      // ---- Upload & Send Image in Chat (0ms optimistic + async Boss Ego Lite upload + DOM self-check) ----
+      const sendImageMatch = pathname.match(/^\/api\/opportunities\/([^/]+)\/send-image$/);
+      if (method === "POST" && sendImageMatch) {
+        const id = decodeURIComponent(sendImageMatch[1]!);
+        const rec = store.get(id);
+        if (!rec) return sendJson(res, 404, { error: "Opportunity not found" });
+        const body = await readJsonBody(req);
+        const rawName = String(body.filename ?? "image.png").trim() || "image.png";
+        const contentB64 = String(body.content_base64 ?? "").trim();
+        if (!contentB64) return sendJson(res, 400, { error: "content_base64 is required" });
+
+        const extRaw = path.extname(rawName).toLowerCase();
+        const ext = [".png", ".jpg", ".jpeg", ".gif", ".webp"].includes(extRaw) ? extRaw : ".png";
+        const buf = Buffer.from(contentB64, "base64");
+        if (buf.length === 0) return sendJson(res, 400, { error: "Empty image payload" });
+
+        const uploadDir = path.join(store.paths.dataDir, "uploads", "chat");
+        fs.mkdirSync(uploadDir, { recursive: true });
+        const savedName = `${Date.now()}_${shortHash(`${id}:${rawName}:${buf.length}`, 8)}${ext}`;
+        const absPath = path.join(uploadDir, savedName);
+        fs.writeFileSync(absPath, buf);
+        const publicUrl = `/api/uploads/chat/${encodeURIComponent(savedName)}`;
+
+        const isBoss = isBossProviderId(rec.frontmatter.provider) || rec.frontmatter.providers.some(isBossProviderId);
+        const appended = store.appendConversationMessage(id, {
+          role: "me",
+          channel: isBoss ? "boss" : "web",
+          content: "[图片]",
+          image_url: publicUrl,
+          image_path: absPath,
+          delivery: isBoss ? "pending" : "delivered",
+        });
+
+        if (isBoss) {
+          const msgId = appended.message.id;
+          void performBossAction(store, id, "send_image", absPath, { skipOptimisticAppend: true })
+            .then((resAction) => {
+              store.updateConversationMessageDelivery(
+                id,
+                msgId,
+                resAction.ok && resAction.verified !== false ? "delivered" : "failed",
+                resAction.ok && resAction.verified !== false ? undefined : resAction.message,
+              );
+            })
+            .catch((err) => {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              store.updateConversationMessageDelivery(id, msgId, "failed", errMsg);
+              store.emitActivity({
+                type: "system",
+                opportunity_id: id,
+                provider: "boss_ego_lite",
+                message: `后台图片发送校验未通过: ${errMsg.slice(0, 140)}`,
+              });
+            });
+        }
+
+        const latest = store.get(id)!;
+        sendJson(res, 200, {
+          ok: true,
+          queued: isBoss,
+          message_id: appended.message.id,
+          image_url: publicUrl,
+          opportunity: {
+            ...latest.frontmatter,
+            sections: latest.sections,
+            filePath: latest.filePath,
+          },
+          counts: store.getStageCounts(),
+        });
+        return;
+      }
+
       // ---- Boss Interactive Quick Actions (optimistic async by default + background DOM self-check) ----
       const bossActionMatch = pathname.match(/^\/api\/opportunities\/([^/]+)\/boss-action$/);
       if (method === "POST" && bossActionMatch) {
         const id = decodeURIComponent(bossActionMatch[1]!);
         const body = await readJsonBody(req);
         const action = String(body.action ?? "") as BossInteractiveAction;
-        if (!["greet", "send_message", "send_resume", "exchange_wechat", "sync_chat"].includes(action)) {
+        if (!["greet", "send_message", "send_image", "send_resume", "exchange_wechat", "sync_chat"].includes(action)) {
           return sendJson(res, 400, { error: `Unsupported boss action: ${action}` });
         }
         const rec = store.get(id);
@@ -479,6 +573,9 @@ export function createRadarServer(deps: ServerDeps): http.Server {
             delivery: "pending",
           });
           pendingMsgId = appended.message.id;
+        } else if (action === "send_image" && body.retry_message_id) {
+          pendingMsgId = String(body.retry_message_id);
+          store.updateConversationMessageDelivery(id, pendingMsgId, "pending");
         }
 
         // Background serialized execution via Ego Lite with DOM self-check -> green/red dot update via SSE

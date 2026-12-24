@@ -57,13 +57,19 @@ export const api = {
     ),
   bossAction: (
     id: string,
-    action: "greet" | "send_message" | "send_resume" | "exchange_wechat" | "sync_chat",
+    action: "greet" | "send_message" | "send_image" | "send_resume" | "exchange_wechat" | "sync_chat",
     message?: string,
     async = true,
+    retryMessageId?: string,
   ) =>
     req<{ ok: boolean; queued?: boolean; message_id?: string; message: string; opportunity: OpportunityItem; counts: Record<Stage, number> }>(
       `/api/opportunities/${encodeURIComponent(id)}/boss-action`,
-      { method: "POST", body: JSON.stringify({ action, message, async }) },
+      { method: "POST", body: JSON.stringify({ action, message, async, ...(retryMessageId ? { retry_message_id: retryMessageId } : {}) }) },
+    ),
+  sendImage: (id: string, filename: string, content_base64: string) =>
+    req<{ ok: boolean; queued?: boolean; message_id?: string; image_url: string; opportunity: OpportunityItem; counts: Record<Stage, number> }>(
+      `/api/opportunities/${encodeURIComponent(id)}/send-image`,
+      { method: "POST", body: JSON.stringify({ filename, content_base64 }) },
     ),
   draftReply: (id: string, instruction?: string) =>
     req<{ draft: string }>(`/api/opportunities/${encodeURIComponent(id)}/draft-reply`, {

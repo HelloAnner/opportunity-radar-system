@@ -14,6 +14,7 @@ import {
   FileCheck2,
   FlaskConical,
   Hand,
+  Image as ImageIcon,
   Inbox,
   Layers,
   Loader2,
@@ -369,6 +370,7 @@ export function App() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const tabScrollRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = useCallback((msg: string) => setToast(msg), []);
@@ -743,6 +745,75 @@ export function App() {
     }
   };
 
+  const handleSendImageFile = (file: File) => {
+    if (!current || !file.type.startsWith("image/")) return;
+    const targetId = current.id;
+    const isBoss = isBossCard;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? "");
+      const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1]! : dataUrl;
+      if (!b64) return;
+
+      // 0ms optimistic image bubble in local state (zero blocking, zero toast)
+      const tempMsg: ConversationMessage = {
+        id: `opt_img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        role: "me",
+        channel: isBoss ? "boss" : "web",
+        content: "[图片]",
+        image_url: dataUrl,
+        ts: new Date().toISOString(),
+        delivery: isBoss ? "pending" : "delivered",
+      };
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              opportunities: prev.opportunities.map((o) =>
+                o.id === targetId
+                  ? {
+                      ...o,
+                      sections: {
+                        ...o.sections,
+                        conversation: [...(o.sections.conversation ?? []), tempMsg],
+                      },
+                    }
+                  : o,
+              ),
+            }
+          : prev,
+      );
+
+      void api
+        .sendImage(targetId, file.name || "screenshot.png", b64)
+        .then((res) => {
+          if (res.opportunity) {
+            setSnapshot((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    counts: res.counts ?? prev.counts,
+                    opportunities: prev.opportunities.map((o) =>
+                      o.id === targetId ? res.opportunity : o,
+                    ),
+                  }
+                : prev,
+            );
+          }
+        })
+        .catch(() => {
+          void refresh();
+        });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSelectChatImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) handleSendImageFile(file);
+    e.target.value = "";
+  };
+
   const handleUploadResume = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -831,6 +902,13 @@ export function App() {
         accept=".pdf,.doc,.docx,.md"
         style={{ display: "none" }}
         onChange={handleUploadResume}
+      />
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/jpg,image/gif,image/webp"
+        style={{ display: "none" }}
+        onChange={handleSelectChatImage}
       />
 
       <div className={`workspace-grid ${sidebarOpen ? "" : "sidebar-collapsed"}`}>
@@ -1774,9 +1852,21 @@ export function App() {
                                     {senderLabel} · {m.channel} · {timeStr}
                                   </div>
                                   <div className="chat-bubble-line">
-                                    <div className={`chat-bubble ${m.role === "me" ? "me" : m.role === "assistant" ? "assistant" : "recruiter"}`}>
-                                      {parsed.text}
-                                    </div>
+                                    {m.image_url ? (
+                                      <a
+                                        href={m.image_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="chat-image-link"
+                                        title="点击查看大图"
+                                      >
+                                        <img src={m.image_url} alt="聊天图片" className="chat-image-thumb" />
+                                      </a>
+                                    ) : (
+                                      <div className={`chat-bubble ${m.role === "me" ? "me" : m.role === "assistant" ? "assistant" : "recruiter"}`}>
+                                        {parsed.text}
+                                      </div>
+                                    )}
                                     {m.role === "me" && m.delivery === "delivered" ? (
                                       <span className="delivery-dot delivered" title="已确认送达" />
                                     ) : m.role === "me" && m.delivery === "failed" ? (
@@ -1784,7 +1874,13 @@ export function App() {
                                         type="button"
                                         className="delivery-dot failed"
                                         title={`发送失败：${m.delivery_error || "后台校验未通过"}（点击重试）`}
-                                        onClick={() => handleBossQuickAction("send_message", parsed.text)}
+                                        onClick={() => {
+                                          if (m.image_path) {
+                                            void api.bossAction(current.id, "send_image", m.image_path, true, m.id).catch(() => void refresh());
+                                          } else if (!m.image_url) {
+                                            handleBossQuickAction("send_message", parsed.text);
+                                          }
+                                        }}
                                       />
                                     ) : null}
                                   </div>
@@ -1937,6 +2033,17 @@ export function App() {
                         void handlePrimarySubmit();
                       }
                     }}
+                    onPaste={(e) => {
+                      const items = Array.from(e.clipboardData?.items ?? []);
+                      const imgItem = items.find((it) => it.type.startsWith("image/"));
+                      if (imgItem) {
+                        const file = imgItem.getAsFile();
+                        if (file) {
+                          e.preventDefault();
+                          handleSendImageFile(file);
+                        }
+                      }
+                    }}
                     placeholder={
                       !isBossCard && emailMode
                         ? "直接输入邮件正文（后端自动处理收件人、主题与附件；或点上方「AI 写邮件」）…"
@@ -1948,6 +2055,15 @@ export function App() {
 
                   <div className="dialog-footer">
                     <div className="dialog-tools">
+                      <button
+                        type="button"
+                        className="tool-chip"
+                        onClick={() => imageInputRef.current?.click()}
+                        title="发送图片（也支持在输入框直接 Cmd+V 粘贴截图）"
+                      >
+                        <ImageIcon size={12} /> 图片
+                      </button>
+
                       <button
                         type="button"
                         className="tool-chip"

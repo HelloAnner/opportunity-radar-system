@@ -853,6 +853,25 @@ button, input, select, textarea {
   max-width: 100%;
 }
 
+.chat-image-link {
+  display: inline-block;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  line-height: 0;
+}
+
+.chat-image-thumb {
+  display: block;
+  max-width: 240px;
+  max-height: 220px;
+  width: auto;
+  height: auto;
+  object-fit: cover;
+  cursor: zoom-in;
+}
+
 .delivery-dot {
   width: 7px;
   height: 7px;

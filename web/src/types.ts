@@ -52,6 +52,8 @@ export interface ConversationMessage {
   channel: "boss" | "web" | "telegram" | "research" | "email";
   content: string;
   ts: string;
+  image_url?: string;
+  image_path?: string;
   delivery?: "pending" | "delivered" | "failed";
   delivery_error?: string;
 }

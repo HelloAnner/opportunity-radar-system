@@ -766,6 +766,8 @@ export class RadarStore extends EventEmitter {
       channel: msg.channel,
       content: msg.content.trim(),
       ts: msg.ts ?? new Date().toISOString(),
+      ...(msg.image_url ? { image_url: msg.image_url } : {}),
+      ...(msg.image_path ? { image_path: msg.image_path } : {}),
       ...(msg.delivery ? { delivery: msg.delivery } : {}),
       ...(msg.delivery_error ? { delivery_error: msg.delivery_error } : {}),
     };

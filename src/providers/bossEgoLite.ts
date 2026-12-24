@@ -44,7 +44,13 @@ const BOSS_CITY_CODES: Record<string, string> = {
 
 type BossEgoConfig = ProvidersConfig["providers"]["boss_ego_lite"];
 
-export type BossInteractiveAction = "greet" | "send_message" | "send_resume" | "exchange_wechat" | "sync_chat";
+export type BossInteractiveAction =
+  | "greet"
+  | "send_message"
+  | "send_image"
+  | "send_resume"
+  | "exchange_wechat"
+  | "sync_chat";
 
 export interface BossRiskDetection {
   blocked: boolean;
@@ -857,11 +863,20 @@ const extractChatDetail = async (page) => {
       const textSpan = (m.querySelector(".text-content, .message-text, .msg-text, .text p")?.textContent || "").trim();
       const cardTitle = (m.querySelector(".message-card-top-title, .card-title, .resume-title, .title")?.textContent || "").trim();
       const cardDesc = (m.querySelector(".message-card-top-text, .card-desc, .resume-name, .subtitle, .desc")?.textContent || "").trim();
+      const imgEl = Array.from(m.querySelectorAll(".text img, .img-box img, img.tiny-img, img.msg-img")).find((img) => {
+        if (img.closest(".figure")) return false;
+        const src = String(img.getAttribute("src") || "");
+        if (!src || /emoji|emotion|avatar|icon-/.test(src.toLowerCase())) return false;
+        return true;
+      });
+      const imageUrl = imgEl ? String(imgEl.getAttribute("src") || "") : "";
 
       let content = "";
       let role = isSelf ? "me" : isSystem ? "system" : "recruiter";
 
-      if (m.querySelector("[class*='resume'], .item-resume") || /请求.*简历|想看.*简历|发送.*简历|附件简历/.test(cardTitle + " " + rawAll) && !textSpan) {
+      if (imageUrl && !textSpan) {
+        content = "[图片]";
+      } else if (m.querySelector("[class*='resume'], .item-resume") || /请求.*简历|想看.*简历|发送.*简历|附件简历/.test(cardTitle + " " + rawAll) && !textSpan) {
         const detail = [cardTitle, cardDesc].filter(Boolean).join(" · ") || rawAll.replace(timeLabel, "").trim();
         content = isSelf ? ("【简历卡片】" + (detail || "已发送我的简历")) : ("【求简历卡片】" + (detail || "对方请求查看你的简历"));
       } else if (/交换微信|微信号|同意.*微信|微信.*已发送/.test(cardTitle + " " + rawAll) && !textSpan) {
@@ -873,8 +888,13 @@ const extractChatDetail = async (page) => {
         content = textSpan || rawAll.replace(timeLabel, "").trim();
       }
 
-      if (!content) continue;
-      messages.push({ role, text: content, time_label: timeLabel || undefined });
+      if (!content && !imageUrl) continue;
+      messages.push({
+        role,
+        text: content || "[图片]",
+        image_url: imageUrl || undefined,
+        time_label: timeLabel || undefined,
+      });
     }
     const posLink = document.querySelector(".chat-position-content a[href*='/job_detail/'], a[href*='/job_detail/']");
     const href = posLink?.getAttribute("href") || "";
@@ -1201,6 +1221,9 @@ export async function performBossAction(
   if (action === "send_message" && !message?.trim()) {
     throw new Error("发送消息内容不能为空");
   }
+  if (action === "send_image" && !message?.trim()) {
+    throw new Error("缺少图片文件路径");
+  }
 
   const script = `
 ${egoPreludeJs(
@@ -1208,6 +1231,7 @@ ${egoPreludeJs(
     action,
     detailUrl,
     message: message?.trim() || "",
+    imagePath: action === "send_image" ? message?.trim() || "" : "",
     bossName: meta.boss_name || "",
     company: fm.company,
     jobTitle: fm.title,
@@ -1351,6 +1375,79 @@ try {
     }
     const detail = await extractChatDetail(page);
     emit({ ok: true, verified: true, via: opened.via, messages: detail.messages, detail });
+    return;
+  }
+
+  // Action: send_image -> real file input upload (.btn-sendimg input[type="file"]) + DOM self-check
+  if (INPUT.action === "send_image") {
+    const pre = await page.evaluate(() => ({
+      selfCount: document.querySelectorAll(".chat-message li.item-myself").length,
+      imgCount: document.querySelectorAll(".chat-message li.item-myself img").length,
+    }));
+    const inputCheck = await page.evaluate(() => {
+      const el =
+        document.querySelector('.btn-sendimg input[type="file"]') ||
+        document.querySelector('.chat-controls input[type="file"][accept*="image"]');
+      if (!el) return { found: false };
+      const parent = el.closest(".btn-sendimg, .toolbar-btn");
+      const cls = String(parent?.className || "");
+      const disabled = cls.includes("unable") || cls.includes("disabled") || el.hasAttribute("disabled");
+      const tip = parent?.getAttribute("aria-label") || parent?.getAttribute("title") || "";
+      el.setAttribute("data-radar-img-input", "1");
+      return { found: true, disabled, tip };
+    });
+    if (!inputCheck.found) {
+      emit({ ok: false, error: "未在聊天工具栏找到图片上传入口" });
+      return;
+    }
+    if (inputCheck.disabled) {
+      emit({ ok: false, error: "当前会话暂不允许发图片" + (inputCheck.tip ? "（" + inputCheck.tip + "）" : "") });
+      return;
+    }
+
+    await page.setInputFiles('[data-radar-img-input="1"]', [INPUT.imagePath]);
+    await humanPause(page, 2200, 3400);
+
+    // If BOSS opens an image preview/confirm dialog, click confirm automatically
+    const confirmImg = await page.evaluate(() => {
+      const isVisible = (el) => {
+        if (!el) return false;
+        const st = window.getComputedStyle(el);
+        return st.display !== "none" && st.visibility !== "hidden" && el.getBoundingClientRect().width > 0;
+      };
+      const boxes = Array.from(document.querySelectorAll(".dialog-container, .boss-dialog, .sentence-popover")).filter(isVisible);
+      for (const box of boxes) {
+        const btn = Array.from(box.querySelectorAll(".btn-sure-v2, .btn-confirm, button, span")).find((el) =>
+          isVisible(el) && /^(确定|发送|确认发送)$/.test((el.textContent || "").trim()),
+        );
+        if (btn) {
+          btn.setAttribute("data-radar-img-confirm", "1");
+          return true;
+        }
+      }
+      return false;
+    });
+    if (confirmImg) {
+      await page.click('[data-radar-img-confirm="1"]', { label: "confirm image upload in dialog" });
+      await humanPause(page, 1800, 2600);
+    }
+
+    const toast = await readBossToast(page);
+    const post = await page.evaluate(() => ({
+      selfCount: document.querySelectorAll(".chat-message li.item-myself").length,
+      imgCount: document.querySelectorAll(".chat-message li.item-myself img").length,
+    }));
+    const verified = post.imgCount > pre.imgCount || post.selfCount > pre.selfCount;
+    if (!verified) {
+      emit({
+        ok: false,
+        error: toast ? ("对方平台提示未发送成功：" + toast) : "图片上传后未在聊天流中检测到新图片消息，可能是对方尚未回复或格式受限",
+      });
+      return;
+    }
+
+    const detail = await extractChatDetail(page);
+    emit({ ok: true, verified: true, toast, messages: detail.messages, detail });
     return;
   }
 
@@ -1537,7 +1634,7 @@ try {
     toast?: string;
     via?: string;
     risk?: { blocked: boolean; code: string; message: string };
-    messages?: Array<{ role: "me" | "recruiter" | "system"; text: string; time_label?: string }>;
+    messages?: Array<{ role: "me" | "recruiter" | "system"; text: string; image_url?: string; time_label?: string }>;
     detail?: {
       job_title?: string;
       salary?: string;
@@ -1585,16 +1682,25 @@ try {
   const syncMessagesFromResult = (): number => {
     const fresh = store.get(opportunityId);
     if (!fresh || !res.messages?.length) return 0;
-    const existingTexts = new Set(fresh.sections.conversation.map((m) => `${m.role}:${m.content}`));
+    const existingKeys = new Set(
+      fresh.sections.conversation.map((m) => `${m.role}:${m.content}:${m.image_url || ""}`),
+    );
+    const existingPlain = new Set(fresh.sections.conversation.map((m) => `${m.role}:${m.content}`));
     let added = 0;
     for (const m of res.messages) {
-      if (!m.text || existingTexts.has(`${m.role}:${m.text}`)) continue;
+      const key = `${m.role}:${m.text}:${m.image_url || ""}`;
+      if (!m.text || existingKeys.has(key)) continue;
+      // Avoid duplicating an optimistic local "[图片]" sent by "me" when Boss returns the CDN image URL
+      if (m.role === "me" && m.text === "[图片]" && existingPlain.has("me:[图片]")) continue;
+      if (!m.image_url && existingPlain.has(`${m.role}:${m.text}`)) continue;
       store.appendConversationMessage(opportunityId, {
         role: m.role,
         channel: "boss",
         content: m.text,
+        ...(m.image_url ? { image_url: m.image_url } : {}),
       });
-      existingTexts.add(`${m.role}:${m.text}`);
+      existingKeys.add(key);
+      existingPlain.add(`${m.role}:${m.text}`);
       added += 1;
     }
     return added;
@@ -1626,6 +1732,18 @@ try {
       ok: true,
       verified: Boolean(res.verified),
       message: message?.trim() ? "已送达" : "已发起沟通",
+    };
+  }
+
+  if (action === "send_image") {
+    meta.greeted = true;
+    fm.boss_meta = meta;
+    store.saveRecord(rec);
+    syncMessagesFromResult();
+    return {
+      ok: true,
+      verified: Boolean(res.verified),
+      message: "已送达",
     };
   }
 
