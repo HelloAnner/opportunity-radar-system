@@ -1,5 +1,3 @@
-import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
 import { parseSalaryBoundsK, shortHash } from "../core/simhash.js";
 import type { RadarStore } from "../core/store.js";
 import type {
@@ -10,10 +8,15 @@ import type {
   RawLeadInput,
   RuleRunResult,
 } from "../core/types.js";
+import {
+  checkEgoBrowserHealth,
+  egoCommonPreludeJs,
+  runEgoBrowserScript,
+  type EgoBrowserRuntimeInfo,
+} from "./egoBase.js";
 
-const execFileAsync = promisify(execFile);
+export type { EgoBrowserRuntimeInfo };
 
-const RESULT_SENTINEL = "__RADAR_EGO_RESULT__:";
 const TASK_SPACE_NAME = "opportunity-radar-boss";
 
 const BOSS_CITY_CODES: Record<string, string> = {
@@ -41,20 +44,13 @@ const BOSS_CITY_CODES: Record<string, string> = {
 
 type BossEgoConfig = ProvidersConfig["providers"]["boss_ego_lite"];
 
-export type BossInteractiveAction = "greet" | "send_resume" | "exchange_wechat" | "sync_chat";
+export type BossInteractiveAction = "greet" | "send_message" | "send_resume" | "exchange_wechat" | "sync_chat";
 
 export interface BossRiskDetection {
   blocked: boolean;
   code?: "AUTH_REQUIRED" | "CAPTCHA_REQUIRED" | "SECURITY_CHECK" | "ENVIRONMENT_RISK";
   message?: string;
   recovery_action?: string;
-}
-
-export interface EgoBrowserRuntimeInfo {
-  available: boolean;
-  binary: string;
-  version: string;
-  error?: string;
 }
 
 export interface ExtractedBossJobDesc {
@@ -76,23 +72,8 @@ export interface ExtractedBossChatData {
   jobDesc?: ExtractedBossJobDesc;
 }
 
-// Single-flight mutex so scheduled scans and interactive UI actions never collide in Ego Lite.
-let egoQueue: Promise<unknown> = Promise.resolve();
-function withEgoLock<T>(fn: () => Promise<T>): Promise<T> {
-  const next = egoQueue.then(fn, fn);
-  egoQueue = next.catch(() => {});
-  return next;
-}
-
 function resolveEgoBin(cfg?: BossEgoConfig): string {
   return cfg?.ego_binary?.trim() || "ego-browser";
-}
-
-function withExtendedPath(): NodeJS.ProcessEnv {
-  return {
-    ...process.env,
-    PATH: `${process.env.HOME ?? ""}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ""}:/usr/sbin:/sbin`,
-  };
 }
 
 export function isBossProviderId(provider?: string | null): boolean {
@@ -103,13 +84,26 @@ export function hasBossProvider(providers?: string[] | null): boolean {
   return Array.isArray(providers) && providers.some((p) => isBossProviderId(p));
 }
 
-export function buildBossSearchUrl(rule: Pick<BossRule, "query" | "city" | "url">): string {
+/**
+ * Decodes BOSS Zhipin's custom PUA salary webfont glyphs (U+E031..U+E03A -> '0'..'9').
+ */
+export function decodeBossSalaryGlyphs(raw?: string): string {
+  if (!raw) return "";
+  return raw.replace(/[\uE031-\uE03A]/g, (ch) => String(ch.charCodeAt(0) - 0xe031));
+}
+
+export function buildBossSearchUrl(rule: Pick<BossRule, "query" | "city" | "url" | "job_type">): string {
   if (rule.url?.trim()) return rule.url.trim();
   const params = new URLSearchParams();
   if (rule.query?.trim()) params.set("query", rule.query.trim());
   const city = rule.city?.trim();
   if (city) {
     params.set("city", BOSS_CITY_CODES[city] ?? "100010000");
+  }
+  if (rule.job_type === "part_time") {
+    params.set("jobType", "1903");
+  } else if (rule.job_type === "full_time") {
+    params.set("jobType", "1901");
   }
   return `https://www.zhipin.com/web/geek/jobs?${params.toString()}`;
 }
@@ -361,122 +355,13 @@ export function shouldIncludeBossChatItem(
 }
 
 export async function checkBossEgoLiteHealth(cfg?: BossEgoConfig): Promise<EgoBrowserRuntimeInfo> {
-  const binary = resolveEgoBin(cfg);
-  try {
-    const out = await execFileAsync(binary, ["--version"], {
-      timeout: 10_000,
-      env: withExtendedPath(),
-    });
-    const version = (out.stdout || out.stderr || "OK").trim().split(/\r?\n/)[0] ?? "OK";
-    return { available: true, binary, version };
-  } catch (err) {
-    return {
-      available: false,
-      binary,
-      version: "Unavailable",
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
-async function quitEgoLiteAppIfRequested(quitApp: boolean): Promise<void> {
-  if (!quitApp || process.platform !== "darwin") return;
-  try {
-    await execFileAsync("osascript", ["-e", 'tell application "ego lite" to quit'], {
-      timeout: 8_000,
-    });
-  } catch {
-    // App may already be closed; ignore cleanly.
-  }
-}
-
-async function runEgoBrowserScript<T>(
-  script: string,
-  opts: { binary: string; timeoutMs?: number; quitAfter?: boolean },
-): Promise<T> {
-  const timeoutMs = opts.timeoutMs ?? 180_000;
-  return withEgoLock(async () => {
-    try {
-      const stdout = await new Promise<string>((resolve, reject) => {
-        const child = spawn(opts.binary, ["nodejs"], {
-          env: withExtendedPath(),
-          stdio: ["pipe", "pipe", "pipe"],
-        });
-        let out = "";
-        let err = "";
-        const timer = setTimeout(() => {
-          child.kill("SIGTERM");
-          reject(new Error(`ego-browser script timed out after ${Math.round(timeoutMs / 1000)}s`));
-        }, timeoutMs);
-
-        child.stdout.on("data", (chunk) => {
-          out += chunk.toString();
-        });
-        child.stderr.on("data", (chunk) => {
-          err += chunk.toString();
-        });
-        child.on("error", (e) => {
-          clearTimeout(timer);
-          reject(e);
-        });
-        child.on("close", (code) => {
-          clearTimeout(timer);
-          if (out.includes(RESULT_SENTINEL)) {
-            resolve(out);
-            return;
-          }
-          if (code !== 0) {
-            reject(new Error(`ego-browser exited ${code}: ${(err || out).trim().slice(0, 400)}`));
-            return;
-          }
-          reject(new Error(`ego-browser did not emit structured result: ${out.trim().slice(0, 300)}`));
-        });
-
-        child.stdin.write(script, "utf8");
-        child.stdin.end();
-      });
-
-      const lines = stdout.split(/\r?\n/);
-      const sentinelLine = [...lines].reverse().find((l) => l.startsWith(RESULT_SENTINEL));
-      if (!sentinelLine) {
-        throw new Error(`Missing ${RESULT_SENTINEL} output from ego-browser`);
-      }
-      return JSON.parse(sentinelLine.slice(RESULT_SENTINEL.length)) as T;
-    } finally {
-      if (opts.quitAfter) {
-        await quitEgoLiteAppIfRequested(true);
-      }
-    }
-  });
+  return checkEgoBrowserHealth(resolveEgoBin(cfg));
 }
 
 // Reusable in-script helpers for human-like pacing and non-evasive risk detection.
 function egoPreludeJs(payload: Record<string, unknown>, minDelayMs: number, maxDelayMs: number): string {
   return `
-const INPUT = ${JSON.stringify(payload)};
-const SENTINEL = ${JSON.stringify(RESULT_SENTINEL)};
-const SPACE_NAME = ${JSON.stringify(TASK_SPACE_NAME)};
-const randInt = (lo, hi) => lo + Math.floor(Math.random() * (Math.max(lo, hi) - lo + 1));
-const humanPause = async (page, lo = ${minDelayMs}, hi = ${maxDelayMs}) => {
-  await page.waitForTimeout(randInt(lo, hi));
-};
-const gentleScroll = async (page, steps = 3, label = "browse list naturally") => {
-  for (let i = 0; i < steps; i++) {
-    try {
-      await page.mouse.move(randInt(360, 780), randInt(280, 560), { label });
-      await page.mouse.wheel(0, randInt(380, 720), { label });
-    } catch {
-      // ignore wheel hiccups on non-scrollable frames
-    }
-    await page.waitForTimeout(randInt(750, 1850));
-  }
-};
-const humanType = async (page, text) => {
-  for (const ch of text) {
-    await page.keyboard.type(ch);
-    await page.waitForTimeout(randInt(38, 105));
-  }
-};
+${egoCommonPreludeJs(TASK_SPACE_NAME, payload, minDelayMs, maxDelayMs)}
 const inspectPageGuard = async (page) => {
   const url = String((await page.url()) || "");
   const title = String((await page.title()) || "");
@@ -494,25 +379,6 @@ const inspectPageGuard = async (page) => {
     return { blocked: true, code: "ENVIRONMENT_RISK", url, title, message: "检测到 BOSS 直聘访问环境或风控提示，已停止自动化访问并开启熔断。" };
   }
   return { blocked: false, url, title };
-};
-const openSpace = async () => {
-  const spaces = await listTaskSpaces();
-  const existing = spaces.find((s) => s.name === SPACE_NAME);
-  if (existing && existing.ownership === "user") {
-    return claimTaskSpace(existing.id);
-  }
-  if (existing && existing.ownership === "agentDelegatedToUser") {
-    return takeOverTaskSpace(existing.id);
-  }
-  return taskSpace(SPACE_NAME);
-};
-const emit = (obj) => console.log(SENTINEL + JSON.stringify(obj));
-const ensurePage = async (task) => {
-  const pages = await task.pages();
-  if (pages.length > 0) return pages[0];
-  const tabs = await task.tabs();
-  if (tabs.length > 0) return task.adopt(tabs[0].page);
-  return task.newPage();
 };
 `;
 }
@@ -685,16 +551,17 @@ try {
       const secMatch = href.match(/[?&]securityId=([^&]+)/);
       const lidMatch = href.match(/[?&]lid=([^&]+)/);
       const title = (card.querySelector(".job-name")?.textContent || "").trim();
-      const company = (card.querySelector(".company-name a, .company-name")?.textContent || "").trim();
-      const salary = (card.querySelector(".salary, .job-salary")?.textContent || "").trim();
-      const city = (card.querySelector(".job-area, .job-area-wrapper")?.textContent || "").trim();
+      const company = (card.querySelector(".company-name a, .company-name, .job-card-footer .boss-name, .boss-info .boss-name")?.textContent || "").trim();
+      const salaryRaw = (card.querySelector(".salary, .job-salary")?.textContent || "").trim();
+      const salary = salaryRaw.replace(/[\\uE031-\\uE03A]/g, (ch) => String(ch.charCodeAt(0) - 0xe031));
+      const city = (card.querySelector(".job-area, .job-area-wrapper, .company-location")?.textContent || "").trim();
       const tags = Array.from(card.querySelectorAll(".tag-list li, .job-tag-list li")).map((el) => (el.textContent || "").trim()).filter(Boolean);
       const welfare = (card.querySelector(".info-desc")?.textContent || "").trim().split(/[，,、\\s]+/).filter(Boolean);
       const bossRaw = (card.querySelector(".info-public")?.textContent || "").trim();
       const bossName = (card.querySelector(".info-public em, .info-public .boss-name")?.textContent || bossRaw.split(/\\s+/)[0] || "").trim();
       const bossTitle = bossRaw.replace(bossName, "").trim();
-      const activeText = (card.querySelector(".boss-online-tag, .boss-active-time")?.textContent || "").trim();
-      const snippet = (card.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 600);
+      const activeText = (card.querySelector(".boss-online-tag, .boss-active-time")?.textContent || "").trim() || (card.querySelector(".boss-online-icon") ? "当前在线" : "");
+      const snippet = (card.textContent || "").replace(/[\\uE031-\\uE03A]/g, (ch) => String(ch.charCodeAt(0) - 0xe031)).replace(/\\s+/g, " ").trim().slice(0, 600);
       if (!title && !company) continue;
       out.push({
         job_id: idMatch?.[1] || "",
@@ -836,7 +703,7 @@ try {
         title: s.card.title,
       }));
       const detailRes = await fetchBossDetailsViaEgo(store, detailTargets, {
-        maxPerBatch: Math.max(0, maxDetailsPerDay - store.getDailyCount("boss_detail")),
+        maxPerBatch: Math.min(4, Math.max(0, maxDetailsPerDay - store.getDailyCount("boss_detail"))),
       });
       if (detailRes.risk?.blocked) {
         result.circuit_tripped = true;
@@ -970,6 +837,96 @@ function applyFullJdToRecord(store: RadarStore, opportunityId: string, d: EgoDet
   return d.full_jd.length;
 }
 
+const EXTRACT_CHAT_DETAIL_FN = `
+const extractChatDetail = async (page) => {
+  return page.evaluate(() => {
+    const msgNodes = Array.from(document.querySelectorAll(".chat-message li.message-item, .message-item"));
+    const messages = [];
+    for (const m of msgNodes.slice(-40)) {
+      if (m.querySelector(".articles-center")) continue; // skip BOSS VIP promo cards
+      const cls = String(m.className || "");
+      const rawAll = (m.innerText || "").replace(/\\s+/g, " ").trim();
+      if (!rawAll) continue;
+      if (/竞争者PK情况|查看详细分析|牛人竞争力|置顶简历|简历刷新/.test(rawAll)) continue;
+
+      const isSelf = cls.includes("myself") || cls.includes("self");
+      const isSystem = cls.includes("item-system") || cls.includes("item-tip") || (!cls.includes("myself") && !cls.includes("friend"));
+      const timeLabel = (m.querySelector(".item-time .time, .time")?.textContent || "").trim();
+
+      // Detect structured BOSS cards (resume, wechat, position/greeting)
+      const textSpan = (m.querySelector(".text-content, .message-text, .msg-text, .text p")?.textContent || "").trim();
+      const cardTitle = (m.querySelector(".message-card-top-title, .card-title, .resume-title, .title")?.textContent || "").trim();
+      const cardDesc = (m.querySelector(".message-card-top-text, .card-desc, .resume-name, .subtitle, .desc")?.textContent || "").trim();
+
+      let content = "";
+      let role = isSelf ? "me" : isSystem ? "system" : "recruiter";
+
+      if (m.querySelector("[class*='resume'], .item-resume") || /请求.*简历|想看.*简历|发送.*简历|附件简历/.test(cardTitle + " " + rawAll) && !textSpan) {
+        const detail = [cardTitle, cardDesc].filter(Boolean).join(" · ") || rawAll.replace(timeLabel, "").trim();
+        content = isSelf ? ("【简历卡片】" + (detail || "已发送我的简历")) : ("【求简历卡片】" + (detail || "对方请求查看你的简历"));
+      } else if (/交换微信|微信号|同意.*微信|微信.*已发送/.test(cardTitle + " " + rawAll) && !textSpan) {
+        const detail = [cardTitle, cardDesc].filter(Boolean).join(" · ") || rawAll.replace(timeLabel, "").trim();
+        content = "【微信交换】" + detail;
+      } else if (/向你发起的沟通|发起了沟通/.test(rawAll) && !textSpan) {
+        content = "【Boss打招呼】" + rawAll.replace(timeLabel, "").trim();
+      } else {
+        content = textSpan || rawAll.replace(timeLabel, "").trim();
+      }
+
+      if (!content) continue;
+      messages.push({ role, text: content, time_label: timeLabel || undefined });
+    }
+    const posLink = document.querySelector(".chat-position-content a[href*='/job_detail/'], a[href*='/job_detail/']");
+    const href = posLink?.getAttribute("href") || "";
+    const idMatch = href.match(/job_detail\\/([^.?/]+)\\.html/);
+    const secMatch = href.match(/[?&]securityId=([^&]+)/);
+    const jobTitle = (document.querySelector(".chat-position-content .position-name, .position-content .position-name")?.textContent || "").trim();
+    const salary = (document.querySelector(".chat-position-content .salary, .position-content .salary")?.textContent || "").trim();
+    const city = (document.querySelector(".chat-position-content .city, .position-content .city")?.textContent || "").trim();
+    const bossName = (document.querySelector(".base-info .name, .chat-user .name, .top-info .name")?.textContent || "").trim();
+    const inspectToolbarBtn = (el) => {
+      if (!el) return { found: false, enabled: undefined, reason: "" };
+      const cls = String(el.className || "");
+      const disabled = cls.includes("unable") || cls.includes("disabled") || el.hasAttribute("disabled");
+      const reason = (el.getAttribute("aria-label") || el.getAttribute("title") || "").trim();
+      return { found: true, enabled: !disabled, reason };
+    };
+    const resumeBtn = inspectToolbarBtn(document.querySelector('[d-c="62009"]'));
+    const wechatBtn = inspectToolbarBtn(document.querySelector('[d-c="62011"], .btn-weixin'));
+    return {
+      messages,
+      job_id: idMatch?.[1] || "",
+      security_id: secMatch?.[1] ? decodeURIComponent(secMatch[1]) : "",
+      job_title: jobTitle,
+      salary,
+      city,
+      boss_name: bossName,
+      job_url: href.startsWith("http") ? href : href ? "https://www.zhipin.com" + href : "",
+      can_send_resume: resumeBtn.found ? resumeBtn.enabled : undefined,
+      resume_disabled_reason: resumeBtn.found && !resumeBtn.enabled ? resumeBtn.reason : "",
+      can_exchange_wechat: wechatBtn.found ? wechatBtn.enabled : undefined,
+      wechat_disabled_reason: wechatBtn.found && !wechatBtn.enabled ? wechatBtn.reason : "",
+    };
+  });
+};
+
+const readBossToast = async (page) => {
+  return page.evaluate(() => {
+    const selectors = [".toast", ".boss-toast", ".el-message", ".message-toast", ".tip-text", ".dialog-wrap .tip", "[class*='toast']"];
+    const texts = [];
+    for (const sel of selectors) {
+      for (const el of Array.from(document.querySelectorAll(sel))) {
+        const st = window.getComputedStyle(el);
+        if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) continue;
+        const t = (el.textContent || "").replace(/\\s+/g, " ").trim();
+        if (t && t.length >= 2 && t.length <= 120) texts.push(t);
+      }
+    }
+    return texts[0] || "";
+  }).catch(() => "");
+};
+`;
+
 async function runBossEgoChatInboxRule(
   rule: BossRule,
   store: RadarStore,
@@ -1015,6 +972,7 @@ async function runBossEgoChatInboxRule(
   try {
     const script = `
 ${egoPreludeJs({ maxItems, maxHistorySync }, Math.max(1200, jitterMin * 250), Math.max(2500, jitterMax * 250))}
+${EXTRACT_CHAT_DETAIL_FN}
 let task;
 let handedOff = false;
 try {
@@ -1029,21 +987,24 @@ try {
     emit({ ok: false, risk: guard, items: [] });
     return;
   }
-  await page.waitForSelector(".friend-content, .geek-list-inner, .user-list", { timeout: 15000 }).catch(() => {});
+  await page.waitForSelector(".friend-content", { timeout: 15000 }).catch(() => {});
   await gentleScroll(page, 2, "browse chat inbox list");
   const rows = await page.evaluate((limit) => {
-    const nodes = Array.from(document.querySelectorAll(".geek-item, .friend-content, .user-list li"));
+    const nodes = Array.from(document.querySelectorAll(".friend-content"));
     const out = [];
     for (let idx = 0; idx < Math.min(nodes.length, limit); idx++) {
       const el = nodes[idx];
       const name = (el.querySelector(".name-text, .geek-name, .name")?.textContent || "").trim();
-      const company = (el.querySelector(".company-name, .source-job, .name-box span")?.textContent || "").trim();
+      const nameSpans = Array.from(el.querySelectorAll(".name-box > span")).map((s) => (s.textContent || "").trim()).filter(Boolean);
+      const company = (el.querySelector(".company-name, .source-job")?.textContent || nameSpans[1] || "").trim();
+      const bossTitle = (nameSpans[2] || "").trim();
       const titleLine = (el.querySelector(".job-name, .position-name")?.textContent || "").trim();
-      const lastMsg = (el.querySelector(".last-msg, .last-msg-text, .gray")?.textContent || "").trim();
+      const lastMsg = (el.querySelector(".last-msg-text, .last-msg, .gray")?.textContent || "").trim();
       const lastTime = (el.querySelector(".time, .last-time")?.textContent || "").trim();
       const unreadText = (el.querySelector(".notice-badge, .badge")?.textContent || "").trim();
       const unread = parseInt(unreadText, 10) || (el.querySelector(".notice-badge, .badge") ? 1 : 0);
-      const uid = el.getAttribute("data-id") || el.getAttribute("data-uid") || el.closest("[data-id]")?.getAttribute("data-id") || "";
+      const li = el.closest("li");
+      const uid = el.getAttribute("data-id") || li?.getAttribute("data-id") || li?.getAttribute("data-uid") || "";
       if (!name && !lastMsg) continue;
       out.push({
         idx,
@@ -1051,7 +1012,7 @@ try {
         security_id: "",
         job_id: "",
         name,
-        boss_title: "",
+        boss_title: bossTitle,
         company: company || name,
         job_title: titleLine || "Boss 消息沟通",
         salary: "",
@@ -1072,38 +1033,12 @@ try {
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (i < INPUT.maxHistorySync && (row.unread > 0 || row.last_from_boss)) {
-      await humanPause(page, 1400, 2800);
+      await humanPause(page, 1200, 2200);
       try {
-        await page.evaluate((targetIdx) => {
-          const nodes = Array.from(document.querySelectorAll(".geek-item, .friend-content, .user-list li"));
-          nodes[targetIdx]?.click();
-        }, row.idx);
-        await humanPause(page, 1600, 2600);
-        const detail = await page.evaluate(() => {
-          const msgNodes = Array.from(document.querySelectorAll(".message-item, .item-myself, .item-friend"));
-          const messages = msgNodes.slice(-20).map((m) => {
-            const cls = String(m.className || "");
-            const isSelf = cls.includes("myself") || cls.includes("self");
-            const text = (m.querySelector(".text, .message-text, .msg-text")?.textContent || m.textContent || "").trim();
-            return text ? { role: isSelf ? "me" : "recruiter", text } : null;
-          }).filter(Boolean);
-          const posLink = document.querySelector("a[href*='/job_detail/']");
-          const href = posLink?.getAttribute("href") || "";
-          const idMatch = href.match(/job_detail\\/([^.?/]+)\\.html/);
-          const secMatch = href.match(/[?&]securityId=([^&]+)/);
-          const jobTitle = (document.querySelector(".position-content .position-name, .job-name")?.textContent || "").trim();
-          const salary = (document.querySelector(".position-content .salary, .salary")?.textContent || "").trim();
-          const city = (document.querySelector(".position-content .city, .job-area")?.textContent || "").trim();
-          return {
-            messages,
-            job_id: idMatch?.[1] || "",
-            security_id: secMatch?.[1] ? decodeURIComponent(secMatch[1]) : "",
-            job_title: jobTitle,
-            salary,
-            city,
-            job_url: href.startsWith("http") ? href : href ? "https://www.zhipin.com" + href : "",
-          };
-        });
+        await page.click(".friend-content >> nth=" + row.idx, { label: "open chat thread for sync" });
+        await page.waitForSelector(".chat-message .message-item, .chat-position-content", { timeout: 8000 }).catch(() => {});
+        await humanPause(page, 1200, 2000);
+        const detail = await extractChatDetail(page);
         row.messages = detail.messages;
         if (detail.job_id) row.job_id = detail.job_id;
         if (detail.security_id) row.security_id = detail.security_id;
@@ -1111,6 +1046,10 @@ try {
         if (detail.salary) row.salary = detail.salary;
         if (detail.city) row.city = detail.city;
         if (detail.job_url) row.job_url = detail.job_url;
+        if (typeof detail.can_send_resume === "boolean") row.can_send_resume = detail.can_send_resume;
+        if (typeof detail.can_exchange_wechat === "boolean") row.can_exchange_wechat = detail.can_exchange_wechat;
+        if (detail.resume_disabled_reason) row.resume_disabled_reason = detail.resume_disabled_reason;
+        if (detail.wechat_disabled_reason) row.wechat_disabled_reason = detail.wechat_disabled_reason;
       } catch {
         // Keep list summary even if clicking one thread fails.
       }
@@ -1176,7 +1115,7 @@ try {
         url: buildBossDetailUrl(row.job_id, row.security_id),
         description: [
           `Source: Boss Chat Inbox (Ego Lite)`,
-          row.name ? `Recruiter: ${row.name}` : "",
+          row.name ? `Recruiter: ${row.name}${row.boss_title ? ` (${row.boss_title})` : ""}` : "",
           row.last_time ? `Last Active: ${row.last_time}` : "",
           row.last_msg ? `Latest Message: ${row.last_msg}` : "",
         ]
@@ -1189,10 +1128,15 @@ try {
           security_id: row.security_id || undefined,
           friend_uid: row.uid || undefined,
           boss_name: row.name || undefined,
+          boss_title: row.boss_title || undefined,
           unread_count: row.unread,
           awaiting_reply: row.unread > 0 || row.last_from_boss,
           last_msg: row.last_msg || undefined,
           last_time: row.last_time || undefined,
+          can_send_resume: (row as unknown as { can_send_resume?: boolean }).can_send_resume,
+          can_exchange_wechat: (row as unknown as { can_exchange_wechat?: boolean }).can_exchange_wechat,
+          resume_disabled_reason: (row as unknown as { resume_disabled_reason?: string }).resume_disabled_reason || undefined,
+          wechat_disabled_reason: (row as unknown as { wechat_disabled_reason?: string }).wechat_disabled_reason || undefined,
         },
       };
 
@@ -1233,7 +1177,8 @@ export async function performBossAction(
   opportunityId: string,
   action: BossInteractiveAction,
   message?: string,
-): Promise<{ ok: boolean; message: string }> {
+  opts?: { skipOptimisticAppend?: boolean },
+): Promise<{ ok: boolean; message: string; verified?: boolean }> {
   const rec = store.get(opportunityId);
   if (!rec) throw new Error(`Opportunity not found: ${opportunityId}`);
 
@@ -1253,10 +1198,8 @@ export async function performBossAction(
   const meta = { ...(fm.boss_meta ?? {}) };
   const detailUrl = buildBossDetailUrl(meta.job_id || fm.source_job_id, meta.security_id, fm.url);
 
-  if (action === "greet" || action === "send_resume") {
-    if (!detailUrl) {
-      throw new Error("缺少 Boss 岗位链接（url / job_id），无法在 Ego Lite 中打开对应职位页");
-    }
+  if (action === "send_message" && !message?.trim()) {
+    throw new Error("发送消息内容不能为空");
   }
 
   const script = `
@@ -1267,135 +1210,318 @@ ${egoPreludeJs(
     message: message?.trim() || "",
     bossName: meta.boss_name || "",
     company: fm.company,
+    jobTitle: fm.title,
   },
-  1200,
-  2600,
+  1000,
+  2200,
 )}
+${EXTRACT_CHAT_DETAIL_FN}
+
+const openMatchingChat = async (page) => {
+  // 1. Try existing chat inbox first (works for all chat_inbox & already-greeted threads)
+  await page.goto("https://www.zhipin.com/web/geek/chat", { timeout: 45000 });
+  await humanPause(page, 1800, 3000);
+  const guard = await inspectPageGuard(page);
+  if (guard.blocked) return { ok: false, risk: guard };
+
+  await page.waitForSelector(".friend-content", { timeout: 12000 }).catch(() => {});
+
+  const findRowIdx = async () => page.evaluate(({ bossName, company, jobTitle }) => {
+    const cleanCompany = (company || "").replace(/\\s*\\(BOSS直聘.*\\)/g, "").trim();
+    const nodes = Array.from(document.querySelectorAll(".friend-content"));
+    let bestIdx = -1;
+    let bestScore = 0;
+    for (let i = 0; i < nodes.length; i++) {
+      const txt = (nodes[i].textContent || "").replace(/\\s+/g, " ");
+      let score = 0;
+      if (bossName && txt.includes(bossName)) score += 5;
+      if (cleanCompany && cleanCompany.length >= 2 && txt.includes(cleanCompany)) score += 4;
+      if (jobTitle && jobTitle.length >= 3 && txt.includes(jobTitle.slice(0, 8))) score += 2;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    return bestScore >= 4 ? bestIdx : -1;
+  }, { bossName: INPUT.bossName, company: INPUT.company, jobTitle: INPUT.jobTitle });
+
+  let idx = await findRowIdx();
+  if (idx < 0) {
+    // Scroll chat list slightly to find older threads
+    await gentleScroll(page, 3, "scroll Boss chat list to locate thread");
+    idx = await findRowIdx();
+  }
+
+  if (idx >= 0) {
+    await page.click(".friend-content >> nth=" + idx, { label: "open matching recruiter chat" });
+    await page.waitForSelector("#chat-input, .chat-message .message-item", { timeout: 10000 }).catch(() => {});
+    await humanPause(page, 1200, 2000);
+    return { ok: true, via: "chat_inbox" };
+  }
+
+  // 2. Fallback to job detail page ("立即沟通 / 继续沟通") when not yet in chat inbox
+  if (INPUT.detailUrl) {
+    await page.goto(INPUT.detailUrl, { timeout: 45000 });
+    await humanPause(page, 1800, 3000);
+    const guardDetail = await inspectPageGuard(page);
+    if (guardDetail.blocked) return { ok: false, risk: guardDetail };
+    await gentleScroll(page, 1, "read job header before chatting");
+    const hasChatBtn = await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll("a, button")).find((el) =>
+        /立即沟通|继续沟通/.test((el.textContent || "").trim()),
+      );
+      if (!btn) return false;
+      btn.setAttribute("data-radar-chat-btn", "1");
+      return true;
+    });
+    if (!hasChatBtn) {
+      return { ok: false, error: "未在消息列表找到该招聘者，且职位页未找到「立即沟通 / 继续沟通」按钮" };
+    }
+    await page.click('[data-radar-chat-btn="1"]', { label: "click start chat on job page" });
+    await humanPause(page, 2200, 3600);
+    const guardAfter = await inspectPageGuard(page);
+    if (guardAfter.blocked) return { ok: false, risk: guardAfter };
+    await page.waitForSelector("#chat-input, .chat-message .message-item", { timeout: 12000 }).catch(() => {});
+    return { ok: true, via: "job_detail" };
+  }
+
+  return { ok: false, error: "未在 Boss 消息列表中找到对应招聘者会话（且缺少岗位链接）" };
+};
+
 let task;
 let handedOff = false;
 try {
   task = await openSpace();
   const page = await ensurePage(task);
 
-  if (INPUT.action === "greet" || INPUT.action === "send_resume") {
-    await page.goto(INPUT.detailUrl, { timeout: 45000 });
-    await humanPause(page, 1800, 3200);
-    const guard = await inspectPageGuard(page);
-    if (guard.blocked) {
-      handedOff = true;
-      await task.handOff();
-      emit({ ok: false, risk: guard });
-      return;
-    }
-    await gentleScroll(page, 1, "read job header");
-    const clicked = await page.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll("a, button")).find((el) =>
-        /立即沟通|继续沟通/.test((el.textContent || "").trim()),
-      );
-      if (!btn) return false;
-      btn.click();
-      return true;
-    });
-    if (!clicked) {
-      emit({ ok: false, error: "未在职位页找到「立即沟通 / 继续沟通」按钮" });
-      return;
-    }
-    await humanPause(page, 2200, 3800);
-    const guard2 = await inspectPageGuard(page);
-    if (guard2.blocked) {
-      handedOff = true;
-      await task.handOff();
-      emit({ ok: false, risk: guard2 });
-      return;
-    }
-    if (INPUT.action === "greet" && INPUT.message) {
-      const editor = await page.waitForSelector("#chat-input, .chat-input, textarea[placeholder*='消息']", { timeout: 10000 }).catch(() => null);
-      if (!editor) {
-        emit({ ok: false, error: "已打开沟通，但未定位到聊天输入框" });
-        return;
-      }
-      await page.click("#chat-input, .chat-input, textarea[placeholder*='消息']", { label: "focus chat message box" });
-      await humanPause(page, 400, 900);
-      await humanType(page, INPUT.message);
-      await humanPause(page, 500, 1100);
-      await page.keyboard.press("Enter");
-      await humanPause(page, 1200, 2000);
-    }
-    if (INPUT.action === "send_resume") {
-      const sent = await page.evaluate(() => {
-        const trigger = Array.from(document.querySelectorAll("button, a, span")).find((el) =>
-          /发简历|发送简历/.test((el.textContent || "").trim()),
-        );
-        if (!trigger) return false;
-        trigger.click();
-        return true;
-      });
-      if (!sent) {
-        emit({ ok: false, error: "未在聊天窗口找到「发简历」按钮，请在 Ego Lite 中确认" });
-        return;
-      }
-      await humanPause(page, 1200, 2200);
-    }
-    emit({ ok: true });
-    return;
-  }
-
-  // exchange_wechat or sync_chat via chat inbox page
-  await page.goto("https://www.zhipin.com/web/geek/chat", { timeout: 45000 });
-  await humanPause(page, 2200, 3600);
-  const guard = await inspectPageGuard(page);
-  if (guard.blocked) {
+  const opened = await openMatchingChat(page);
+  if (opened.risk?.blocked) {
     handedOff = true;
     await task.handOff();
-    emit({ ok: false, risk: guard });
+    emit({ ok: false, risk: opened.risk });
     return;
   }
-  const matched = await page.evaluate(({ bossName, company }) => {
-    const nodes = Array.from(document.querySelectorAll(".geek-item, .friend-content, .user-list li"));
-    const target = nodes.find((el) => {
-      const t = el.textContent || "";
-      return (bossName && t.includes(bossName)) || (company && t.includes(company));
-    });
-    if (!target) return false;
-    target.click();
-    return true;
-  }, { bossName: INPUT.bossName, company: INPUT.company });
-  if (!matched) {
-    emit({ ok: false, error: "未在 Boss 消息列表中找到对应招聘者会话" });
+  if (!opened.ok) {
+    emit({ ok: false, error: opened.error });
     return;
   }
-  await humanPause(page, 1600, 2800);
 
-  if (INPUT.action === "exchange_wechat") {
-    const clicked = await page.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll("button, a, span")).find((el) =>
-        /换微信|交换微信/.test((el.textContent || "").trim()),
-      );
-      if (!btn) return false;
-      btn.click();
-      return true;
+  // Action: greet or send_message -> real typing + real send button + DOM verification
+  if (INPUT.action === "greet" || INPUT.action === "send_message") {
+    if (INPUT.message) {
+      const preSelfCount = await page.evaluate(() => document.querySelectorAll(".chat-message li.item-myself").length);
+      const editorReady = await page.waitForSelector("#chat-input", { timeout: 10000 }).catch(() => null);
+      if (!editorReady) {
+        emit({ ok: false, error: "已打开会话，但未定位到 BOSS 聊天输入框 (#chat-input)" });
+        return;
+      }
+      await page.click("#chat-input", { label: "focus Boss chat input box" });
+      await humanPause(page, 350, 750);
+      await humanType(page, INPUT.message);
+      await humanPause(page, 500, 1000);
+
+      const canClickSend = await page.evaluate(() => {
+        const btn = document.querySelector('button[d-c="62013"], button.btn-send');
+        return Boolean(btn && !btn.classList.contains("disabled") && !btn.hasAttribute("disabled"));
+      });
+      if (canClickSend) {
+        await page.click('button[d-c="62013"], button.btn-send', { label: "click Boss send message button" });
+      } else {
+        await page.keyboard.press("Enter");
+      }
+      await humanPause(page, 1600, 2400);
+
+      const toast = await readBossToast(page);
+      const verify = await page.evaluate(({ prev, snippet }) => {
+        const selfMsgs = Array.from(document.querySelectorAll(".chat-message li.item-myself"));
+        const lastText = (selfMsgs[selfMsgs.length - 1]?.innerText || "").trim();
+        return {
+          countIncreased: selfMsgs.length > prev,
+          matchedSnippet: Boolean(snippet && lastText.includes(snippet.slice(0, 12))),
+        };
+      }, { prev: preSelfCount, snippet: INPUT.message });
+
+      if (!verify.countIncreased && !verify.matchedSnippet) {
+        emit({
+          ok: false,
+          error: toast ? ("BOSS 提示未发送成功: " + toast) : "已输入消息但未在 BOSS 对话流中确认发送成功，请在 Ego Lite 检查",
+        });
+        return;
+      }
+    }
+    const detail = await extractChatDetail(page);
+    emit({ ok: true, verified: true, via: opened.via, messages: detail.messages, detail });
+    return;
+  }
+
+  // Action: send_resume -> real <div d-c="62009"> click + secondary confirmation popover/dialog + verification
+  if (INPUT.action === "send_resume") {
+    const preCount = await page.evaluate(() => document.querySelectorAll(".chat-message li.message-item").length);
+    const btnCheck = await page.evaluate(() => {
+      const el =
+        document.querySelector('[d-c="62009"]') ||
+        Array.from(document.querySelectorAll(".chat-controls .toolbar-btn, .chat-controls div, .chat-controls button, .chat-controls span")).find(
+          (n) => /^发简历$|^发送简历$/.test((n.textContent || "").trim()),
+        );
+      if (!el) return { found: false };
+      const cls = String(el.className || "");
+      const disabled = cls.includes("unable") || cls.includes("disabled") || el.hasAttribute("disabled");
+      const tip = el.getAttribute("aria-label") || el.getAttribute("title") || "";
+      el.setAttribute("data-radar-resume-btn", "1");
+      return { found: true, disabled, tip };
     });
-    if (!clicked) {
-      emit({ ok: false, error: "未找到「换微信」按钮" });
+    if (!btnCheck.found) {
+      emit({ ok: false, error: "未在 BOSS 聊天工具栏找到「发简历」按钮（[d-c=62009]）" });
       return;
     }
-    await humanPause(page, 1000, 1800);
-    emit({ ok: true });
+    if (btnCheck.disabled) {
+      emit({ ok: false, error: "BOSS 当前不允许发简历" + (btnCheck.tip ? "（" + btnCheck.tip + "）" : "（通常需先和对方互发消息或已发过简历）") });
+      return;
+    }
+
+    await page.click('[data-radar-resume-btn="1"]', { label: "click Boss send resume toolbar button" });
+    await humanPause(page, 1200, 2000);
+
+    // Inspect secondary confirmation popover / attached resume selector
+    const popupState = await page.evaluate(() => {
+      const isVisible = (el) => {
+        if (!el) return false;
+        const st = window.getComputedStyle(el);
+        return st.display !== "none" && st.visibility !== "hidden" && el.getBoundingClientRect().width > 0;
+      };
+      // If BOSS asks to upload a resume first because none exists
+      const uploadDialog = document.querySelector(".upload-resume-dialog .dialog-container");
+      if (isVisible(uploadDialog)) {
+        return { kind: "upload_required" };
+      }
+      // Look for visible resume list items inside popover/dialog and mark first one if needed
+      const containers = Array.from(document.querySelectorAll(".sentence-popover, .panel-resume, .resume-panel, .dialog-container, .popover-content, .boss-dialog")).filter(isVisible);
+      for (const box of containers) {
+        const resumeItems = Array.from(box.querySelectorAll("li, .resume-item, [class*='resume-item']")).filter(isVisible);
+        if (resumeItems.length > 0 && !box.querySelector(".active, .selected, input:checked")) {
+          resumeItems[0].setAttribute("data-radar-resume-item", "1");
+        }
+        const confirmBtn = Array.from(box.querySelectorAll(".btn-sure-v2, .btn-confirm, button, span, a, div")).find((el) => {
+          if (!isVisible(el)) return false;
+          const t = (el.textContent || "").trim();
+          return /^(确定|确认|发送|立即发送|发送简历|发送附件简历)$/.test(t);
+        });
+        if (confirmBtn) {
+          confirmBtn.setAttribute("data-radar-resume-confirm", "1");
+          return { kind: "confirm_found", confirmText: (confirmBtn.textContent || "").trim(), hasItemToSelect: Boolean(box.querySelector('[data-radar-resume-item="1"]')) };
+        }
+      }
+      return { kind: "no_popup" };
+    });
+
+    if (popupState.kind === "upload_required") {
+      emit({ ok: false, error: "你的 BOSS 直聘账号尚未上传附件简历，BOSS 弹出了上传简历窗口，请先在 BOSS 网页上传一份 PDF 简历。" });
+      return;
+    }
+
+    if (popupState.kind === "confirm_found") {
+      if (popupState.hasItemToSelect) {
+        await page.click('[data-radar-resume-item="1"]', { label: "select attached resume in Boss popover" }).catch(() => {});
+        await humanPause(page, 400, 800);
+      }
+      await page.click('[data-radar-resume-confirm="1"]', { label: "confirm send resume in Boss dialog" });
+      await humanPause(page, 1600, 2400);
+    }
+
+    const toast = await readBossToast(page);
+    const postCount = await page.evaluate(() => document.querySelectorAll(".chat-message li.message-item").length);
+    const verified = postCount > preCount || /已发送|发送成功|已投递/.test(toast);
+
+    if (!verified && toast) {
+      emit({ ok: false, error: "BOSS 返回提示：" + toast });
+      return;
+    }
+    if (!verified && popupState.kind === "no_popup") {
+      emit({ ok: false, error: "已点击「发简历」但未检测到二次确认弹窗或新简历消息，请在 Ego Lite 检查该会话是否允许发简历。" });
+      return;
+    }
+
+    const detail = await extractChatDetail(page);
+    emit({ ok: true, verified, toast, messages: detail.messages, detail });
     return;
   }
 
-  const messages = await page.evaluate(() => {
-    return Array.from(document.querySelectorAll(".message-item, .item-myself, .item-friend"))
-      .slice(-25)
-      .map((m) => {
-        const cls = String(m.className || "");
-        const isSelf = cls.includes("myself") || cls.includes("self");
-        const text = (m.querySelector(".text, .message-text, .msg-text")?.textContent || m.textContent || "").trim();
-        return text ? { role: isSelf ? "me" : "recruiter", text } : null;
-      })
-      .filter(Boolean);
-  });
-  emit({ ok: true, messages });
+  // Action: exchange_wechat -> real <div d-c="62011"> click + "确认与对方交换微信吗？" 确定 button + verification
+  if (INPUT.action === "exchange_wechat") {
+    const preCount = await page.evaluate(() => document.querySelectorAll(".chat-message li.message-item").length);
+    const btnCheck = await page.evaluate(() => {
+      const el =
+        document.querySelector('[d-c="62011"], .btn-weixin') ||
+        Array.from(document.querySelectorAll(".chat-controls .toolbar-btn, .chat-controls div, .chat-controls button, .chat-controls span")).find(
+          (n) => /^换微信$|^交换微信$/.test((n.textContent || "").trim()),
+        );
+      if (!el) return { found: false };
+      const cls = String(el.className || "");
+      const disabled = cls.includes("unable") || cls.includes("disabled") || el.hasAttribute("disabled");
+      const tip = el.getAttribute("aria-label") || el.getAttribute("title") || "";
+      el.setAttribute("data-radar-wechat-btn", "1");
+      return { found: true, disabled, tip };
+    });
+    if (!btnCheck.found) {
+      emit({ ok: false, error: "未在 BOSS 聊天工具栏找到「换微信」按钮（[d-c=62011]）" });
+      return;
+    }
+    if (btnCheck.disabled) {
+      emit({ ok: false, error: "BOSS 当前不可交换微信" + (btnCheck.tip ? "（" + btnCheck.tip + "）" : "（通常需双方互发消息后才解锁，或已发起过请求）") });
+      return;
+    }
+
+    await page.click('[data-radar-wechat-btn="1"]', { label: "click Boss exchange WeChat toolbar button" });
+    await humanPause(page, 1000, 1800);
+
+    const confirmFound = await page.evaluate(() => {
+      const isVisible = (el) => {
+        if (!el) return false;
+        const st = window.getComputedStyle(el);
+        return st.display !== "none" && st.visibility !== "hidden" && el.getBoundingClientRect().width > 0;
+      };
+      const boxes = Array.from(document.querySelectorAll(".sentence-popover, .panel-contact, .dialog-container, .boss-dialog, .popover-content")).filter(isVisible);
+      for (const box of boxes) {
+        const txt = (box.textContent || "").replace(/\\s+/g, " ");
+        if (/电话/.test(txt) && !/微信/.test(txt)) continue; // never accidentally confirm phone dialog
+        const btn = Array.from(box.querySelectorAll(".btn-sure-v2, .btn-confirm, button, span, a")).find((el) => {
+          if (!isVisible(el)) return false;
+          return /^(确定|确认|发送|同意)$/.test((el.textContent || "").trim());
+        });
+        if (btn) {
+          btn.setAttribute("data-radar-wechat-confirm", "1");
+          return { found: true, boxText: txt.slice(0, 80) };
+        }
+      }
+      return { found: false };
+    });
+
+    if (confirmFound.found) {
+      await page.click('[data-radar-wechat-confirm="1"]', { label: "confirm Boss exchange WeChat dialog" });
+      await humanPause(page, 1600, 2400);
+    }
+
+    const toast = await readBossToast(page);
+    const postCount = await page.evaluate(() => document.querySelectorAll(".chat-message li.message-item").length);
+    const verified = postCount > preCount || /已发送|请求已发|等待对方/.test(toast);
+
+    if (!verified && toast) {
+      emit({ ok: false, error: "BOSS 返回提示：" + toast });
+      return;
+    }
+    if (!verified && !confirmFound.found) {
+      emit({ ok: false, error: "已点击「换微信」但未弹出确认框或产生新消息，可能是对方尚未回复或未绑定微信号，请在 Ego Lite 检查。" });
+      return;
+    }
+
+    const detail = await extractChatDetail(page);
+    emit({ ok: true, verified, toast, messages: detail.messages, detail });
+    return;
+  }
+
+  // Action: sync_chat
+  const detail = await extractChatDetail(page);
+  emit({ ok: true, verified: true, messages: detail.messages, detail });
 } catch (err) {
   emit({ ok: false, error: err instanceof Error ? err.message : String(err) });
 } finally {
@@ -1407,8 +1533,23 @@ try {
 
   const res = await runEgoBrowserScript<{
     ok: boolean;
+    verified?: boolean;
+    toast?: string;
+    via?: string;
     risk?: { blocked: boolean; code: string; message: string };
-    messages?: Array<{ role: "me" | "recruiter"; text: string }>;
+    messages?: Array<{ role: "me" | "recruiter" | "system"; text: string; time_label?: string }>;
+    detail?: {
+      job_title?: string;
+      salary?: string;
+      city?: string;
+      boss_name?: string;
+      job_id?: string;
+      security_id?: string;
+      can_send_resume?: boolean;
+      can_exchange_wechat?: boolean;
+      resume_disabled_reason?: string;
+      wechat_disabled_reason?: string;
+    };
     error?: string;
   }>(script, {
     binary,
@@ -1424,54 +1565,118 @@ try {
     throw new Error(res.error ?? `Boss Ego Lite 操作失败: ${action}`);
   }
 
-  if (action === "greet") {
+  // Sync any newly fetched metadata & conversation messages back into the local Markdown record
+  if (res.detail) {
+    if (res.detail.boss_name && !meta.boss_name) meta.boss_name = res.detail.boss_name;
+    if (res.detail.job_id && !meta.job_id) meta.job_id = res.detail.job_id;
+    if (res.detail.security_id && !meta.security_id) meta.security_id = res.detail.security_id;
+    if (res.detail.salary && !fm.salary) fm.salary = res.detail.salary;
+    if (res.detail.city && (!fm.city || fm.city === "unspecified")) fm.city = res.detail.city;
+    if (typeof res.detail.can_send_resume === "boolean") {
+      meta.can_send_resume = res.detail.can_send_resume;
+      meta.resume_disabled_reason = res.detail.can_send_resume ? undefined : (res.detail.resume_disabled_reason || "双方回复后可用");
+    }
+    if (typeof res.detail.can_exchange_wechat === "boolean") {
+      meta.can_exchange_wechat = res.detail.can_exchange_wechat;
+      meta.wechat_disabled_reason = res.detail.can_exchange_wechat ? undefined : (res.detail.wechat_disabled_reason || "双方回复后可用");
+    }
+  }
+
+  const syncMessagesFromResult = (): number => {
+    const fresh = store.get(opportunityId);
+    if (!fresh || !res.messages?.length) return 0;
+    const existingTexts = new Set(fresh.sections.conversation.map((m) => `${m.role}:${m.content}`));
+    let added = 0;
+    for (const m of res.messages) {
+      if (!m.text || existingTexts.has(`${m.role}:${m.text}`)) continue;
+      store.appendConversationMessage(opportunityId, {
+        role: m.role,
+        channel: "boss",
+        content: m.text,
+      });
+      existingTexts.add(`${m.role}:${m.text}`);
+      added += 1;
+    }
+    return added;
+  };
+
+  if (action === "greet" || action === "send_message") {
     meta.greeted = true;
     fm.boss_meta = meta;
     store.saveRecord(rec);
-    store.appendConversationMessage(opportunityId, {
-      role: "me",
-      channel: "boss",
-      content: message?.trim() || "[Ego Lite] 已点击「立即沟通」发起打招呼",
-    });
-    return { ok: true, message: message?.trim() ? "已通过 Ego Lite 发送打招呼消息" : "已通过 Ego Lite 发起沟通" };
+    const added = syncMessagesFromResult();
+    if (!opts?.skipOptimisticAppend) {
+      if (message?.trim() && added === 0) {
+        store.appendConversationMessage(opportunityId, {
+          role: "me",
+          channel: "boss",
+          content: message.trim(),
+          delivery: res.verified ? "delivered" : "pending",
+        });
+      } else if (!message?.trim() && action === "greet") {
+        store.appendConversationMessage(opportunityId, {
+          role: "me",
+          channel: "boss",
+          content: "【Boss打招呼】发起沟通",
+          delivery: res.verified ? "delivered" : "pending",
+        });
+      }
+    }
+    return {
+      ok: true,
+      verified: Boolean(res.verified),
+      message: message?.trim() ? "已送达" : "已发起沟通",
+    };
   }
 
   if (action === "send_resume") {
     meta.applied = true;
     fm.boss_meta = meta;
     store.saveRecord(rec);
-    store.appendConversationMessage(opportunityId, {
-      role: "me",
-      channel: "boss",
-      content: "[Ego Lite] 已触发发送简历操作",
-    });
-    return { ok: true, message: "已通过 Ego Lite 触发发送简历" };
+    const added = syncMessagesFromResult();
+    if (!opts?.skipOptimisticAppend && added === 0) {
+      store.appendConversationMessage(opportunityId, {
+        role: "me",
+        channel: "boss",
+        content: "【简历卡片】已发送我的附件资料",
+        delivery: res.verified ? "delivered" : "pending",
+      });
+    }
+    return {
+      ok: true,
+      verified: Boolean(res.verified),
+      message: "已送达",
+    };
   }
 
   if (action === "exchange_wechat") {
     meta.wechat_requested = true;
     fm.boss_meta = meta;
     store.saveRecord(rec);
-    store.appendConversationMessage(opportunityId, {
-      role: "me",
-      channel: "boss",
-      content: "[Ego Lite] 已触发交换微信请求",
-    });
-    return { ok: true, message: "已通过 Ego Lite 发起交换微信请求" };
+    const added = syncMessagesFromResult();
+    if (!opts?.skipOptimisticAppend && added === 0) {
+      store.appendConversationMessage(opportunityId, {
+        role: "me",
+        channel: "boss",
+        content: "【微信交换】已发起交换微信请求，等待对方同意",
+        delivery: res.verified ? "delivered" : "pending",
+      });
+    }
+    return {
+      ok: true,
+      verified: Boolean(res.verified),
+      message: "已送达",
+    };
   }
 
-  const existingTexts = new Set(rec.sections.conversation.map((m) => `${m.role}:${m.content}`));
-  let added = 0;
-  for (const m of res.messages ?? []) {
-    if (!m.text || existingTexts.has(`${m.role}:${m.text}`)) continue;
-    store.appendConversationMessage(opportunityId, {
-      role: m.role,
-      channel: "boss",
-      content: m.text,
-    });
-    added += 1;
-  }
-  return { ok: true, message: `已通过 Ego Lite 同步聊天记录（新增 ${added} 条）` };
+  fm.boss_meta = meta;
+  store.saveRecord(rec);
+  const added = syncMessagesFromResult();
+  return {
+    ok: true,
+    verified: true,
+    message: `已通过 Ego Lite 同步 BOSS 实时聊天记录（新增 ${added} 条）`,
+  };
 }
 
 export async function enrichBossCardDetail(

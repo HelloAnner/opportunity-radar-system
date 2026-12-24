@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isSideHustleTrack, parseProjectBudget } from "../core/simhash.js";
 import type { RadarStore } from "../core/store.js";
 import type { HardFilterConfig, OpportunityRecord, PoolTier } from "../core/types.js";
 import { evaluateHardFilter } from "./hardFilter.js";
@@ -464,6 +465,7 @@ export function scoreHeuristically(
   const pros: string[] = [];
   const redFlags: string[] = [];
 
+  const isSideHustle = isSideHustleTrack(fm.track);
   for (const sig of rubric.positive_signals) {
     if (corpus.includes(sig.keyword.toLowerCase())) {
       score += sig.weight;
@@ -471,9 +473,52 @@ export function scoreHeuristically(
     }
   }
   for (const sig of rubric.negative_signals) {
+    if (isSideHustle && (sig.keyword === "外包" || sig.keyword === "驻场")) continue;
     if (corpus.includes(sig.keyword.toLowerCase())) {
       score += sig.weight;
       if (redFlags.length < 2) redFlags.push(`${sig.label} (${sig.keyword})`);
+    }
+  }
+
+  if (isSideHustle) {
+    const sidePositives = [
+      { keyword: "automation", weight: 10, label: "Automation workflow fit" },
+      { keyword: "workflow", weight: 8, label: "Workflow tooling" },
+      { keyword: "bounty", weight: 9, label: "Paid bounty" },
+      { keyword: "freelance", weight: 7, label: "Freelance / contract friendly" },
+      { keyword: "contract", weight: 7, label: "Contract engagement" },
+      { keyword: "part-time", weight: 6, label: "Part-time compatible" },
+      { keyword: "定制", weight: 8, label: "Custom dev project" },
+      { keyword: "自动化", weight: 10, label: "Automation demand" },
+      { keyword: "插件", weight: 7, label: "Plugin/extension build" },
+      { keyword: "兼职", weight: 6, label: "Side-hustle compatible" },
+    ];
+    for (const sig of sidePositives) {
+      if (corpus.includes(sig.keyword)) {
+        score += sig.weight;
+        if (pros.length < 3) pros.push(`${sig.label} (${sig.keyword})`);
+      }
+    }
+    const sideNegatives = [
+      { keyword: "equity only", weight: -30, label: "Unpaid equity-only" },
+      { keyword: "unpaid", weight: -35, label: "Unpaid work" },
+      { keyword: "免费", weight: -25, label: "Unpaid/free request" },
+      { keyword: "毕设", weight: -30, label: "Student homework/thesis" },
+    ];
+    for (const sig of sideNegatives) {
+      if (corpus.includes(sig.keyword)) {
+        score += sig.weight;
+        if (redFlags.length < 2) redFlags.push(`${sig.label} (${sig.keyword})`);
+      }
+    }
+    const budget = parseProjectBudget(`${fm.salary} ${fm.title} ${rec.sections.description.slice(0, 1200)}`);
+    if (
+      (budget.hourlyUsd && budget.hourlyUsd.max >= 50) ||
+      (budget.fixedUsd && budget.fixedUsd.max >= 1000) ||
+      (budget.fixedRmb && budget.fixedRmb.max >= 5000)
+    ) {
+      score += 10;
+      if (pros.length < 3 && budget.summary) pros.unshift(`Budget meets target (${budget.summary})`);
     }
   }
 
@@ -499,10 +544,15 @@ export function scoreHeuristically(
   const companyEn = COMPANY_ZH_TO_EN[fm.company.trim()] || fm.company_en || fm.company;
   const cityEn = translateCityDeterministically(fm.city);
   const salaryEn = translateSalaryDeterministically(fm.salary);
-  const openQuestions: string[] = [
-    `What is the exact team size and ownership boundary for this role at ${companyEn}?`,
-    "Is this a newly funded headcount or a backfill, and what is the comp band?",
-  ];
+  const openQuestions: string[] = isSideHustle
+    ? [
+        "What is the exact deliverable scope, acceptance criteria, and target timeline?",
+        "What is the confirmed budget / hourly cap and payment milestone structure?",
+      ]
+    : [
+        `What is the exact team size and ownership boundary for this role at ${companyEn}?`,
+        "Is this a newly funded headcount or a backfill, and what is the comp band?",
+      ];
 
   const triageSummary =
     pros.length > 0
@@ -533,26 +583,47 @@ export async function scoreOpportunity(
   const rubricRaw = store.config.loadRubricRaw();
   const fm = rec.frontmatter;
 
+  const isSideHustle = isSideHustleTrack(fm.track);
   const llmConfig = resolveLlmConfig();
   if (llmConfig.provider !== "none") {
     try {
-      const systemPrompt = [
-        "You are a terse Principal-Engineer career triage evaluator.",
-        "Return ONLY valid JSON. Write pros, red_flags, open_questions, and triage_summary in natural, concise Chinese (keep standard English tech terms like Agent, MCP, RAG, K8s, TypeScript, SRE, Go, Python intact).",
-        "Also populate company_en, title_en, city_en, salary_en, job_type_en, boss_title_en in English for structured interoperability.",
-        "Required JSON keys:",
-        "fit_score (0-100 integer),",
-        "company_en (English company name),",
-        "title_en (English role title),",
-        "city_en (English city/location),",
-        "salary_en (English comp string or '' if empty),",
-        "job_type_en ('Full-time' | 'Part-time' | 'Intern' | 'Contract' or ''),",
-        "boss_title_en (English recruiter title if given, else ''),",
-        "pros (up to 3 concise Chinese bullets with concrete JD/CV overlaps),",
-        "red_flags (up to 2 concrete Chinese risks),",
-        "open_questions (2 specific Chinese screening questions),",
-        "triage_summary (1 crisp Chinese sentence).",
-      ].join(" ");
+      const systemPrompt = isSideHustle
+        ? [
+            "You are a terse Principal AI/Full-Stack Independent Consultant & Forward Deployed Engineer (FDE) evaluating side-hustle, part-time, freelance, contract, and paid-bounty opportunities.",
+            "Target sweet spot: online/remote FDE (Forward Deployed Engineer / AI 解决方案落地), AI Agent, LLM workflow automation, MCP/tooling, custom developer tools, TypeScript/Python full-stack project delivery, and remote hourly/fixed-price projects.",
+            "Target commercial bar: Global >= $50/hr or >= $1,000 fixed; China >= ¥5,000 fixed. Undisclosed budget is OK if scope is concrete and client looks credible, but score low (<50) if it looks like unpaid/equity-only, low-ball student homework, spam/crypto-airdrop, pure job-seeker self-promotion, or requires full-time onsite presence.",
+            "Return ONLY valid JSON. Write pros, red_flags, open_questions, and triage_summary in natural, concise Chinese (keep standard English tech terms like Agent, MCP, RAG, TypeScript, Python, n8n, USD, Bounty intact).",
+            "Also populate company_en, title_en, city_en, salary_en, job_type_en, boss_title_en in English for structured interoperability.",
+            "Required JSON keys:",
+            "fit_score (0-100 integer),",
+            "company_en (English client/org/repo name),",
+            "title_en (English project/role title),",
+            "city_en (English location, e.g. 'Remote (Global)' or 'Remote (China)'),",
+            "salary_en (English budget/rate string e.g. '$60-$90/hr' or '$2,000 fixed' or '' if undisclosed),",
+            "job_type_en ('Contract' | 'Freelance' | 'Bounty' | 'Part-time' | 'Full-time'),",
+            "boss_title_en (Client contact role if known, else ''),",
+            "pros (up to 3 concise Chinese bullets covering tech fit, budget/rate quality, and delivery leverage),",
+            "red_flags (up to 2 concrete Chinese risks such as vague scope, low budget, payment risk, or full-time lock-in),",
+            "open_questions (2 specific Chinese scoping/pricing questions to ask the client before quoting),",
+            "triage_summary (1 crisp Chinese sentence: whether worth pursuing and why).",
+          ].join(" ")
+        : [
+            "You are a terse Principal-Engineer career triage evaluator.",
+            "Return ONLY valid JSON. Write pros, red_flags, open_questions, and triage_summary in natural, concise Chinese (keep standard English tech terms like Agent, MCP, RAG, K8s, TypeScript, SRE, Go, Python intact).",
+            "Also populate company_en, title_en, city_en, salary_en, job_type_en, boss_title_en in English for structured interoperability.",
+            "Required JSON keys:",
+            "fit_score (0-100 integer),",
+            "company_en (English company name),",
+            "title_en (English role title),",
+            "city_en (English city/location),",
+            "salary_en (English comp string or '' if empty),",
+            "job_type_en ('Full-time' | 'Part-time' | 'Intern' | 'Contract' or ''),",
+            "boss_title_en (English recruiter title if given, else ''),",
+            "pros (up to 3 concise Chinese bullets with concrete JD/CV overlaps),",
+            "red_flags (up to 2 concrete Chinese risks),",
+            "open_questions (2 specific Chinese screening questions),",
+            "triage_summary (1 crisp Chinese sentence).",
+          ].join(" ");
       const userPrompt = [
         "=== CANDIDATE CV ===",
         cv.slice(0, 2500),
@@ -643,6 +714,8 @@ function findRuleHardFilter(store: RadarStore, ruleId: string): HardFilterConfig
   const allRules = [
     ...cfg.hiring_radar.rules,
     ...cfg.boss_ego_lite.rules,
+    ...cfg.freelance_feeds.rules,
+    ...cfg.upwork_ego_lite.rules,
     ...cfg.csv_import.rules,
     ...cfg.url_watch.rules,
   ];
@@ -666,6 +739,8 @@ export async function processQueue(
     promoted_ids: [],
   };
 
+  // Phase 1: Zero-token deterministic hard filter (synchronous)
+  const survivors: OpportunityRecord[] = [];
   for (const rec of queued) {
     report.processed += 1;
     const ruleFilter = findRuleHardFilter(store, rec.frontmatter.rule_id);
@@ -676,37 +751,50 @@ export async function processQueue(
       report.hard_filtered_out += 1;
       continue;
     }
+    survivors.push(rec);
+  }
 
-    const { payload, mode } = await scoreOpportunity(rec, store);
+  // Phase 2: Bounded-concurrency LLM scoring (4x faster on large batches)
+  const concurrency = 4;
+  for (let i = 0; i < survivors.length; i += concurrency) {
+    const batch = survivors.slice(i, i + concurrency);
+    const scored = await Promise.all(
+      batch.map(async (rec) => ({
+        rec,
+        result: await scoreOpportunity(rec, store),
+      })),
+    );
 
-    const pass =
-      payload.fit_score >= rubric.kanban_threshold ||
-      rec.frontmatter.priority === "watchlist_override";
+    for (const { rec, result: { payload, mode } } of scored) {
+      const pass =
+        payload.fit_score >= rubric.kanban_threshold ||
+        rec.frontmatter.priority === "watchlist_override";
 
-    if (pass) {
-      const presetTier = hooks?.resolveCompanyTier?.(rec);
-      const moved = store.moveStage(rec.frontmatter.id, "02_kanban", (r) => {
-        applyScoredPayloadToRecord(r, payload, mode);
-        if (presetTier) r.frontmatter.pool_tier = presetTier;
-        r.frontmatter.status = presetTier === "target" ? "watching" : "pending_hitl";
-      });
-      report.promoted_to_kanban += 1;
-      report.promoted_ids.push(moved.frontmatter.id);
-      store.emitActivity({
-        type: "score",
-        opportunity_id: moved.frontmatter.id,
-        message: `Scored ${payload.fit_score}/100 (${mode}) -> 02_kanban: ${moved.frontmatter.company_en || moved.frontmatter.company} — ${moved.frontmatter.title_en || moved.frontmatter.title}`,
-      });
-      if (hooks?.onPromotedToKanban) {
-        await hooks.onPromotedToKanban(moved).catch(() => {});
+      if (pass) {
+        const presetTier = hooks?.resolveCompanyTier?.(rec);
+        const moved = store.moveStage(rec.frontmatter.id, "02_kanban", (r) => {
+          applyScoredPayloadToRecord(r, payload, mode);
+          if (presetTier) r.frontmatter.pool_tier = presetTier;
+          r.frontmatter.status = presetTier === "target" ? "watching" : "pending_hitl";
+        });
+        report.promoted_to_kanban += 1;
+        report.promoted_ids.push(moved.frontmatter.id);
+        store.emitActivity({
+          type: "score",
+          opportunity_id: moved.frontmatter.id,
+          message: `Scored ${payload.fit_score}/100 (${mode}) -> 02_kanban: ${moved.frontmatter.company_en || moved.frontmatter.company} — ${moved.frontmatter.title_en || moved.frontmatter.title}`,
+        });
+        if (hooks?.onPromotedToKanban) {
+          await hooks.onPromotedToKanban(moved).catch(() => {});
+        }
+      } else {
+        store.moveStage(rec.frontmatter.id, "99_archive", (r) => {
+          r.frontmatter.status = "archived";
+          applyScoredPayloadToRecord(r, payload, mode);
+          r.frontmatter.archive_reason = `below_score_threshold:${payload.fit_score}<${rubric.kanban_threshold}`;
+        });
+        report.archived_low_score += 1;
       }
-    } else {
-      store.moveStage(rec.frontmatter.id, "99_archive", (r) => {
-        r.frontmatter.status = "archived";
-        applyScoredPayloadToRecord(r, payload, mode);
-        r.frontmatter.archive_reason = `below_score_threshold:${payload.fit_score}<${rubric.kanban_threshold}`;
-      });
-      report.archived_low_score += 1;
     }
   }
 

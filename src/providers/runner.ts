@@ -2,11 +2,14 @@ import type { RadarStore } from "../core/store.js";
 import type { ProviderType, RuleRunResult } from "../core/types.js";
 import { runBossEgoRule } from "./bossEgoLite.js";
 import { runCsvRule } from "./csvImport.js";
+import { runFreelanceFeedRule } from "./freelanceFeeds.js";
 import { runHiringRadarRule } from "./hiringRadar.js";
+import { runUpworkEgoRule } from "./upworkEgoLite.js";
 import { runUrlWatchRule } from "./urlWatch.js";
 
 export interface RunnerHooks {
   onBossCircuitTripped?: (reason: string, recoveryAction?: string) => Promise<void>;
+  onUpworkCircuitTripped?: (reason: string, recoveryAction?: string) => Promise<void>;
 }
 
 export class ProviderRunner {
@@ -40,6 +43,18 @@ export class ProviderRunner {
       if (!rule) throw new Error(`URL Watch rule not found: ${ruleId}`);
       return runUrlWatchRule(rule, this.store);
     }
+    if (provider === "freelance_feeds") {
+      const rule = cfg.freelance_feeds.rules.find((r) => r.id === ruleId);
+      if (!rule) throw new Error(`Freelance Feeds rule not found: ${ruleId}`);
+      return runFreelanceFeedRule(rule, this.store);
+    }
+    if (provider === "upwork_ego_lite") {
+      const rule = cfg.upwork_ego_lite.rules.find((r) => r.id === ruleId);
+      if (!rule) throw new Error(`Upwork Ego Lite rule not found: ${ruleId}`);
+      return runUpworkEgoRule(rule, this.store, {
+        onCircuitTripped: this.hooks?.onUpworkCircuitTripped,
+      });
+    }
 
     throw new Error(`Unsupported provider for rule execution: ${provider}`);
   }
@@ -70,6 +85,20 @@ export class ProviderRunner {
       for (const rule of cfg.url_watch.rules) {
         if (rule.enabled) results.push(await runUrlWatchRule(rule, this.store));
       }
+    } else if (provider === "freelance_feeds" && cfg.freelance_feeds.enabled) {
+      for (const rule of cfg.freelance_feeds.rules) {
+        if (rule.enabled) results.push(await runFreelanceFeedRule(rule, this.store));
+      }
+    } else if (provider === "upwork_ego_lite" && cfg.upwork_ego_lite.enabled) {
+      for (const rule of cfg.upwork_ego_lite.rules) {
+        if (rule.enabled) {
+          const res = await runUpworkEgoRule(rule, this.store, {
+            onCircuitTripped: this.hooks?.onUpworkCircuitTripped,
+          });
+          results.push(res);
+          if (res.circuit_tripped) break;
+        }
+      }
     }
 
     return results;
@@ -79,8 +108,10 @@ export class ProviderRunner {
     const results: RuleRunResult[] = [];
     for (const provider of [
       "hiring_radar",
+      "freelance_feeds",
       "csv_import",
       "url_watch",
+      "upwork_ego_lite",
       "boss_ego_lite",
     ] as const) {
       const partial = await this.runProvider(provider);

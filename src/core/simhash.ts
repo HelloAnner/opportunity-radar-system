@@ -174,3 +174,194 @@ export function parseSalaryBoundsK(salary?: string): {
 export function shortHash(input: string, len = 10): string {
   return crypto.createHash("sha256").update(input).digest("hex").slice(0, len);
 }
+
+export function isSideHustleTrack(track?: string): boolean {
+  if (!track) return false;
+  const t = track.toLowerCase();
+  return t.startsWith("side_hustle") || t.includes("freelance") || t.includes("bounty");
+}
+
+export interface ParsedProjectBudget {
+  hourlyUsd?: { min: number; max: number };
+  fixedUsd?: { min: number; max: number };
+  hourlyRmb?: { min: number; max: number };
+  dailyRmb?: { min: number; max: number };
+  fixedRmb?: { min: number; max: number };
+  summary?: string;
+}
+
+/**
+ * Extracts freelance/side-hustle budgets from titles, salary fields, or descriptions:
+ * - Hourly USD: "$50-$90/hr", "$60/hour", "USD 75 / h"
+ * - Fixed USD / USDC / Bounty: "$1,500", "$2k-$5k", "1500 USDC", "USD 2000" (ignoring annual salaries like "$150k/yr")
+ * - Hourly RMB: "100-500元/时", "300元/小时"
+ * - Daily RMB: "500-1500元/天", "800元/日"
+ * - Fixed RMB: "¥5000-15000", "预算1.5万", "8k-2w元", "5000元" (excluding /时 /天 /周 /月 rates)
+ */
+export function parseProjectBudget(raw?: string): ParsedProjectBudget {
+  if (!raw) return {};
+  const text = raw.replace(/,/g, "");
+  const out: ParsedProjectBudget = {};
+
+  // 1. Hourly USD: $50-$80/hr, $60/hr, $50 - $100 / hour, USD 65/h
+  const hourlyRange = text.match(
+    /(?:\$|usd\s*)(\d{2,4}(?:\.\d+)?)\s*(?:[-~–—]|to)\s*(?:\$|usd\s*)?(\d{2,4}(?:\.\d+)?)\s*(?:\/\s*(?:hr|hour|h)\b|per\s*hour\b)/i,
+  );
+  if (hourlyRange) {
+    const a = Number(hourlyRange[1]);
+    const b = Number(hourlyRange[2]);
+    if (a >= 5 && b >= a && b <= 1000) {
+      out.hourlyUsd = { min: a, max: b };
+    }
+  } else {
+    const hourlySingle = text.match(
+      /(?:\$|usd\s*)(\d{2,4}(?:\.\d+)?)\+?\s*(?:\/\s*(?:hr|hour|h)\b|per\s*hour\b)/i,
+    );
+    if (hourlySingle) {
+      const v = Number(hourlySingle[1]);
+      if (v >= 5 && v <= 1000) {
+        out.hourlyUsd = { min: v, max: v };
+      }
+    }
+  }
+
+  // 2. Fixed USD / USDC (exclude /hr, /yr, /year, annual, /mo)
+  const usdCandidates: number[] = [];
+  const usdRe =
+    /(?:(?:\$|usd\s*)(\d+(?:\.\d+)?)\s*([kK])?(?!\s*(?:\/\s*(?:hr|hour|h|yr|year|mo|month)|per\s*(?:hour|year|month)))|(\d{2,6}(?:\.\d+)?)\s*(?:usdc|usdt|usd)\b)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = usdRe.exec(text)) !== null) {
+    const matchStart = m.index;
+    const contextAfter = text.slice(matchStart, matchStart + 40).toLowerCase();
+    if (/\/(?:yr|year|mo|month|hr|hour)\b|annual|salary|per\s*(?:year|hour|month)/.test(contextAfter)) {
+      continue;
+    }
+    const base = Number(m[1] ?? m[3]);
+    const isK = Boolean(m[2]);
+    if (!Number.isFinite(base) || base <= 0) continue;
+    const val = isK ? base * 1000 : base;
+    // Ignore tiny numbers (< $20) or full-time annual salary bands (> $50,000)
+    if (val >= 20 && val <= 50_000) {
+      usdCandidates.push(Math.round(val));
+    }
+  }
+  if (usdCandidates.length > 0) {
+    out.fixedUsd = {
+      min: Math.min(...usdCandidates),
+      max: Math.max(...usdCandidates),
+    };
+  }
+
+  // 3a. Hourly RMB: "100-500元/时", "300元/小时", "¥200/时"
+  const rmbHourlyRange = text.match(
+    /[¥￥]?\s*(\d{2,5})\s*[-~至–—]\s*[¥￥]?\s*(\d{2,5})\s*(?:元|rmb|块)?\s*\/\s*(?:小时|时|h\b)/i,
+  );
+  if (rmbHourlyRange) {
+    const a = Number(rmbHourlyRange[1]);
+    const b = Number(rmbHourlyRange[2]);
+    if (a >= 10 && b >= a && b <= 20_000) {
+      out.hourlyRmb = { min: a, max: b };
+    }
+  } else {
+    const rmbHourlySingle = text.match(
+      /(?:[¥￥]\s*(\d{2,5})|(\d{2,5})\s*(?:元|rmb|块))\s*\/\s*(?:小时|时|h\b)/i,
+    );
+    if (rmbHourlySingle) {
+      const v = Number(rmbHourlySingle[1] ?? rmbHourlySingle[2]);
+      if (v >= 10 && v <= 20_000) out.hourlyRmb = { min: v, max: v };
+    }
+  }
+
+  // 3b. Daily RMB: "300-500元/天", "1500元/日"
+  const rmbDailyRange = text.match(
+    /[¥￥]?\s*(\d{2,5})\s*[-~至–—]\s*[¥￥]?\s*(\d{2,5})\s*(?:元|rmb|块)?\s*\/\s*(?:天|日|人天)/i,
+  );
+  if (rmbDailyRange) {
+    const a = Number(rmbDailyRange[1]);
+    const b = Number(rmbDailyRange[2]);
+    if (a >= 50 && b >= a && b <= 50_000) {
+      out.dailyRmb = { min: a, max: b };
+    }
+  } else {
+    const rmbDailySingle = text.match(
+      /(?:[¥￥]\s*(\d{2,5})|(\d{2,5})\s*(?:元|rmb|块))\s*\/\s*(?:天|日|人天)/i,
+    );
+    if (rmbDailySingle) {
+      const v = Number(rmbDailySingle[1] ?? rmbDailySingle[2]);
+      if (v >= 50 && v <= 50_000) out.dailyRmb = { min: v, max: v };
+    }
+  }
+
+  // 3c. Fixed RMB: ¥5000, ￥1.2万, 预算 8000-15000元, 5000元, 1.5w元 (strictly exclude /时 /天 /周 /月)
+  const rmbCandidates: number[] = [];
+  const rmbRe =
+    /(?:[¥￥]\s*(\d+(?:\.\d+)?)\s*([kKwW万])?|(\d+(?:\.\d+)?)\s*([kKwW万])\s*(?:元|rmb|人民币|块)?(?=\s*(?:[-~至/]|\s|预算|左右|起|封顶|$|[，。,.]))|(\d{3,6})\s*(?:元|rmb|人民币|块))/gi;
+  while ((m = rmbRe.exec(text)) !== null) {
+    const after = text.slice(m.index, m.index + m[0].length + 10).toLowerCase();
+    const snippet = text.slice(Math.max(0, m.index - 8), m.index + m[0].length + 16).toLowerCase();
+    // Skip periodic rates: hourly, daily, weekly, monthly, annual
+    if (/\/\s*(?:小时|时|天|日|人天|周|月|年|h\b|hr\b|day|mo|yr)|月薪|年薪|时薪|日薪|薪/.test(after) || /月薪|年薪|薪/.test(snippet)) {
+      continue;
+    }
+    let val = 0;
+    if (m[1]) {
+      const unit = (m[2] ?? "").toLowerCase();
+      val = Number(m[1]) * (unit === "w" || unit === "万" ? 10000 : unit === "k" ? 1000 : 1);
+    } else if (m[3] && m[4]) {
+      // Only treat bare "1.5w" / "8k" as RMB when CJK budget context is nearby (avoid matching English "$5k" or "4k video")
+      if (!/[\u4e00-\u9fff]/.test(snippet) || /4k|2k|8k\s*(?:屏|画质|视频)/i.test(snippet)) continue;
+      const unit = m[4].toLowerCase();
+      val = Number(m[3]) * (unit === "w" || unit === "万" ? 10000 : 1000);
+    } else if (m[5]) {
+      val = Number(m[5]);
+    }
+    if (Number.isFinite(val) && val >= 200 && val <= 500_000) {
+      rmbCandidates.push(Math.round(val));
+    }
+  }
+  if (rmbCandidates.length > 0) {
+    out.fixedRmb = {
+      min: Math.min(...rmbCandidates),
+      max: Math.max(...rmbCandidates),
+    };
+  }
+
+  const parts: string[] = [];
+  if (out.hourlyUsd) {
+    parts.push(
+      out.hourlyUsd.min === out.hourlyUsd.max
+        ? `$${out.hourlyUsd.min}/hr`
+        : `$${out.hourlyUsd.min}-$${out.hourlyUsd.max}/hr`,
+    );
+  }
+  if (out.fixedUsd) {
+    parts.push(
+      out.fixedUsd.min === out.fixedUsd.max
+        ? `$${out.fixedUsd.min} fixed`
+        : `$${out.fixedUsd.min}-$${out.fixedUsd.max} fixed`,
+    );
+  }
+  if (out.hourlyRmb) {
+    parts.push(
+      out.hourlyRmb.min === out.hourlyRmb.max
+        ? `¥${out.hourlyRmb.min}/时`
+        : `¥${out.hourlyRmb.min}-¥${out.hourlyRmb.max}/时`,
+    );
+  }
+  if (out.dailyRmb) {
+    parts.push(
+      out.dailyRmb.min === out.dailyRmb.max
+        ? `¥${out.dailyRmb.min}/天`
+        : `¥${out.dailyRmb.min}-¥${out.dailyRmb.max}/天`,
+    );
+  }
+  if (out.fixedRmb) {
+    parts.push(
+      out.fixedRmb.min === out.fixedRmb.max
+        ? `¥${out.fixedRmb.min}`
+        : `¥${out.fixedRmb.min}-¥${out.fixedRmb.max}`,
+    );
+  }
+  if (parts.length > 0) out.summary = parts.join(" · ");
+  return out;
+}

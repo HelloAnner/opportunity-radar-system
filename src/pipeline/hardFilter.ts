@@ -1,3 +1,4 @@
+import { isSideHustleTrack, parseProjectBudget } from "../core/simhash.js";
 import type { RadarStore } from "../core/store.js";
 import type { HardFilterConfig, OpportunityRecord } from "../core/types.js";
 
@@ -38,8 +39,9 @@ export function evaluateHardFilter(
     }
   }
 
-  // 3. Agency / outsourcing / headhunter detection
-  const blockAgencies = ruleFilter?.block_agencies ?? true;
+  // 3. Agency / outsourcing / headhunter detection (disabled by default for side-hustle/freelance tracks)
+  const isSideHustle = isSideHustleTrack(fm.track);
+  const blockAgencies = ruleFilter?.block_agencies ?? !isSideHustle;
   if (blockAgencies) {
     const recruiterLine = rec.sections.description
       .split(/\r?\n/)
@@ -83,7 +85,7 @@ export function evaluateHardFilter(
     };
   }
 
-  // 7. Salary ceiling check (only drop when salary was actually parsed & max is below floor)
+  // 7. Salary ceiling check (full-time monthly RMB k)
   if (
     ruleFilter?.min_salary_k !== undefined &&
     fm.salary_max_k !== undefined &&
@@ -93,6 +95,69 @@ export function evaluateHardFilter(
       passed: false,
       reason: `hard_filter:salary_below_${ruleFilter.min_salary_k}k`,
     };
+  }
+
+  // 7.5. Side-hustle / freelance budget checks (USD hourly/fixed, RMB hourly/fixed; never misclassify hourly/daily as fixed!)
+  if (
+    ruleFilter?.min_hourly_usd !== undefined ||
+    ruleFilter?.min_fixed_usd !== undefined ||
+    ruleFilter?.min_hourly_rmb !== undefined ||
+    ruleFilter?.min_fixed_rmb !== undefined ||
+    ruleFilter?.allow_undisclosed_budget === false
+  ) {
+    const budget = parseProjectBudget(`${fm.salary} ${fm.title} ${rec.sections.description.slice(0, 1400)}`);
+    const hasAnyBudget = Boolean(
+      budget.hourlyUsd || budget.fixedUsd || budget.hourlyRmb || budget.dailyRmb || budget.fixedRmb,
+    );
+
+    if (!hasAnyBudget && ruleFilter?.allow_undisclosed_budget === false) {
+      return { passed: false, reason: "hard_filter:undisclosed_budget" };
+    }
+    if (
+      budget.hourlyUsd &&
+      ruleFilter?.min_hourly_usd !== undefined &&
+      budget.hourlyUsd.max < ruleFilter.min_hourly_usd
+    ) {
+      return {
+        passed: false,
+        reason: `hard_filter:hourly_below_${ruleFilter.min_hourly_usd}usd`,
+      };
+    }
+    if (
+      !budget.hourlyUsd &&
+      budget.fixedUsd &&
+      ruleFilter?.min_fixed_usd !== undefined &&
+      budget.fixedUsd.max < ruleFilter.min_fixed_usd
+    ) {
+      return {
+        passed: false,
+        reason: `hard_filter:fixed_below_${ruleFilter.min_fixed_usd}usd`,
+      };
+    }
+    if (
+      budget.hourlyRmb &&
+      ruleFilter?.min_hourly_rmb !== undefined &&
+      budget.hourlyRmb.max < ruleFilter.min_hourly_rmb
+    ) {
+      return {
+        passed: false,
+        reason: `hard_filter:hourly_below_${ruleFilter.min_hourly_rmb}rmb`,
+      };
+    }
+    if (
+      !budget.hourlyUsd &&
+      !budget.fixedUsd &&
+      !budget.hourlyRmb &&
+      !budget.dailyRmb &&
+      budget.fixedRmb &&
+      ruleFilter?.min_fixed_rmb !== undefined &&
+      budget.fixedRmb.max < ruleFilter.min_fixed_rmb
+    ) {
+      return {
+        passed: false,
+        reason: `hard_filter:fixed_below_${ruleFilter.min_fixed_rmb}rmb`,
+      };
+    }
   }
 
   // 8. Required keywords (OR match if provided)

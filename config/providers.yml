@@ -2,7 +2,7 @@
 # Each provider can define multiple rules targeting different tracks & schedules.
 providers:
   hiring_radar:
-    enabled: true
+    enabled: false
     rules:
       - id: ats_china_ai_labs
         name: China AI Labs (Local ATS)
@@ -37,22 +37,80 @@ providers:
     enabled: true
     ego_binary: ego-browser
     global_limits:
-      max_details_per_day: 20
-      jitter_sec: [10, 20]
-      scroll_steps: 4
+      max_details_per_day: 12
+      jitter_sec: [14, 28]
+      scroll_steps: 3
       read_only: true
-      quit_app_after_task: true
+      quit_app_after_task: false
     rules:
+      - id: boss_side_fde_remote
+        name: Boss 副业/兼职 · FDE 前置交付工程师（全国）
+        track: side_hustle_cn
+        enabled: true
+        schedule: "17 11,17 * * *"
+        source_mode: search
+        query: "FDE"
+        city: "全国"
+        max_pages: 1
+        max_items: 10
+        hard_filter:
+          min_fixed_rmb: 5000
+          allow_undisclosed_budget: true
+          exclude_types: ["标注", "数据采集", "客服", "销售", "实习", "剪辑", "运营"]
+          max_hr_active_days: 14
+          block_agencies: false
+        priority: high
+
+      - id: boss_side_dev_parttime
+        name: Boss 副业/兼职 · 远程兼职软件开发（兼职频道/全国）
+        track: side_hustle_cn
+        enabled: true
+        schedule: "43 14,20 * * *"
+        source_mode: search
+        query: "远程 软件开发"
+        city: "全国"
+        job_type: part_time
+        max_pages: 1
+        max_items: 10
+        hard_filter:
+          min_hourly_rmb: 100
+          min_fixed_rmb: 5000
+          allow_undisclosed_budget: true
+          exclude_types: ["标注", "数据采集", "方言", "录音", "课业", "辅导", "众测", "客服", "销售", "实习", "剪辑", "视频编辑", "运营"]
+          max_hr_active_days: 14
+          block_agencies: false
+        priority: high
+
+      - id: boss_side_ai_project
+        name: Boss 副业/兼职 · AI Agent / 自动化项目（兼职频道/全国）
+        track: side_hustle_cn
+        enabled: true
+        schedule: "53 19 * * *"
+        source_mode: search
+        query: "AI 开发"
+        city: "全国"
+        job_type: part_time
+        max_pages: 1
+        max_items: 8
+        hard_filter:
+          min_hourly_rmb: 100
+          min_fixed_rmb: 5000
+          allow_undisclosed_budget: true
+          exclude_types: ["标注", "数据采集", "方言", "录音", "课业", "辅导", "众测", "客服", "销售", "实习", "剪辑", "视频编辑", "运营"]
+          max_hr_active_days: 14
+          block_agencies: false
+        priority: high
+
       - id: boss_ai_agent_tier1
         name: Boss 岗位扫描 · AI Agent (杭州)
         track: active_job_search
         enabled: true
-        schedule: "0 10,16 * * 1-5"
+        schedule: "23 10,16 * * 1-5"
         source_mode: search
         query: "AI Agent"
         city: "杭州"
         max_pages: 1
-        max_items: 12
+        max_items: 10
         hard_filter:
           min_salary_k: 35
           max_hr_active_days: 7
@@ -63,12 +121,12 @@ providers:
         name: Boss 岗位扫描 · 架构师 (上海)
         track: market_benchmark
         enabled: true
-        schedule: "0 11 * * 2,4"
+        schedule: "31 13 * * 2,4"
         source_mode: search
         query: "架构师"
         city: "上海"
         max_pages: 1
-        max_items: 10
+        max_items: 8
         hard_filter:
           min_salary_k: 45
           max_hr_active_days: 7
@@ -79,17 +137,17 @@ providers:
         name: Boss 我的消息列表 · 未读/待回复打招呼
         track: active_job_search
         enabled: true
-        schedule: "*/20 * * * *"
+        schedule: "12 10,12,15,18,21 * * *"
         source_mode: chat_inbox
         max_pages: 1
-        max_items: 15
+        max_items: 12
         chat_filter:
           unread_only: false
           awaiting_reply: true
           initiated_by: all
           days: 14
           sync_history: true
-          max_history_sync: 15
+          max_history_sync: 8
         hard_filter:
           block_agencies: false
         priority: watchlist_override
@@ -143,4 +201,139 @@ providers:
           - "https://hnrss.org/newest?q=hiring+agent"
         keywords: ["agent", "typescript", "systems", "staff"]
         max_items: 15
+        priority: normal
+
+  freelance_feeds:
+    enabled: true
+    rules:
+      - id: hn_freelance_ai
+        name: HN Seeking Freelancer · AI Agent / 自动化 / 合同制
+        track: side_hustle_global
+        enabled: true
+        schedule: "15 */4 * * *"
+        source: hn_freelance
+        keywords: ["ai", "agent", "llm", "mcp", "automation", "workflow", "typescript", "python", "rag", "tool", "bot", "scraper", "extension"]
+        recent_days: 35
+        max_items: 15
+        hard_filter:
+          min_hourly_usd: 50
+          min_fixed_usd: 1000
+          allow_undisclosed_budget: true
+          block_agencies: false
+          max_posting_age_days: 45
+        priority: high
+
+      - id: github_bounties_ai
+        name: GitHub Bounties / Algora · AI / Agent / TS / Python 赏金
+        track: side_hustle_global
+        enabled: true
+        schedule: "25 */4 * * *"
+        source: github_bounties
+        keywords: ["agent", "llm", "mcp", "ai", "automation", "typescript", "python", "cli", "sdk", "plugin", "workflow"]
+        exclude_keywords: ["airdrop", "meme coin", "retweet"]
+        recent_days: 21
+        max_items: 15
+        hard_filter:
+          min_fixed_usd: 1000
+          allow_undisclosed_budget: true
+          block_agencies: false
+          max_posting_age_days: 45
+        priority: high
+
+      - id: remote_boards_contract_ai
+        name: RemoteOK & WWR · 海外远程 Contract / AI 自动化
+        track: side_hustle_global
+        enabled: true
+        schedule: "35 */6 * * *"
+        source: remote_boards
+        keywords: ["agent", "llm", "ai", "automation", "mcp", "workflow", "typescript", "python", "contract", "freelance"]
+        recent_days: 21
+        max_items: 15
+        hard_filter:
+          min_hourly_usd: 50
+          min_fixed_usd: 1000
+          allow_undisclosed_budget: true
+          block_agencies: false
+          max_posting_age_days: 45
+        priority: normal
+
+      - id: v2ex_side_hustle_ai
+        name: V2EX 远程 / 外包 / 酷工作 · AI 自动化与定制开发
+        track: side_hustle_cn
+        enabled: true
+        schedule: "45 */3 * * *"
+        source: v2ex
+        nodes: ["remote", "outsourcing", "jobs"]
+        keywords: ["ai", "agent", "llm", "mcp", "自动化", "爬虫", "插件", "工具", "定制", "脚本", "机器人", "全栈", "typescript", "python", "外包", "兼职", "远程", "项目"]
+        exclude_keywords: ["毕设", "毕业设计", "学生作业"]
+        recent_days: 14
+        max_items: 15
+        hard_filter:
+          min_fixed_rmb: 5000
+          min_hourly_usd: 50
+          min_fixed_usd: 1000
+          allow_undisclosed_budget: true
+          block_agencies: false
+          max_posting_age_days: 30
+        priority: high
+
+      - id: eleduck_side_hustle_projects
+        name: 电鸭社区 · 国内远程项目制 / 兼职开发
+        track: side_hustle_cn
+        enabled: true
+        schedule: "50 */3 * * *"
+        source: eleduck
+        keywords: ["ai", "agent", "llm", "自动化", "工具", "定制", "全栈", "typescript", "python", "兼职", "项目", "远程", "开发", "小程序", "后端"]
+        exclude_keywords: ["毕设", "免费", "无薪"]
+        recent_days: 21
+        max_items: 12
+        hard_filter:
+          min_fixed_rmb: 5000
+          min_hourly_usd: 50
+          min_fixed_usd: 1000
+          allow_undisclosed_budget: true
+          block_agencies: false
+          max_posting_age_days: 30
+        priority: high
+
+  upwork_ego_lite:
+    enabled: true
+    ego_binary: ego-browser
+    global_limits:
+      jitter_sec: [8, 16]
+      scroll_steps: 3
+      quit_app_after_task: false
+    rules:
+      - id: upwork_ai_agent_automation
+        name: Upwork · AI Agent & LLM 自动化定制 ($50+/hr 或 $1k+)
+        track: side_hustle_global
+        enabled: true
+        schedule: "10 10,15,20 * * *"
+        query: "AI Agent OR LLM automation OR MCP workflow"
+        contract_type: all
+        min_hourly_usd: 50
+        min_fixed_usd: 1000
+        max_items: 15
+        hard_filter:
+          min_hourly_usd: 50
+          min_fixed_usd: 1000
+          allow_undisclosed_budget: true
+          block_agencies: false
+        priority: high
+
+      - id: upwork_custom_tools_ts_py
+        name: Upwork · TypeScript / Python 工具与集成开发 ($50+/hr 或 $1k+)
+        track: side_hustle_global
+        enabled: true
+        schedule: "20 11,17 * * *"
+        query: "TypeScript Python automation tool integration"
+        contract_type: all
+        min_hourly_usd: 50
+        min_fixed_usd: 1000
+        max_items: 12
+        hard_filter:
+          min_hourly_usd: 50
+          min_fixed_usd: 1000
+          allow_undisclosed_budget: true
+          block_agencies: false
         priority: normal

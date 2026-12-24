@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ConfigManager } from "../src/core/config.js";
 import { resolveRadarPaths } from "../src/core/paths.js";
 import { syncPoolCategoryFiles } from "../src/core/poolFiles.js";
+import { isSideHustleTrack, parseProjectBudget } from "../src/core/simhash.js";
 import { RadarStore } from "../src/core/store.js";
+import { evaluateHardFilter } from "../src/pipeline/hardFilter.js";
 import { cosineSimilarity, processQueue, resolveLlmConfig } from "../src/pipeline/llmScorer.js";
 import {
   buildBossDetailUrl,
@@ -17,6 +19,15 @@ import {
   shouldIncludeBossChatItem,
 } from "../src/providers/bossEgoLite.js";
 import { parseCsvRecords, runCsvRule } from "../src/providers/csvImport.js";
+import {
+  decodeHtmlText,
+  extractContactEmail,
+  isHnClientSeekingFreelancer,
+} from "../src/providers/freelanceFeeds.js";
+import {
+  buildUpworkSearchUrl,
+  detectUpworkRiskOrAuthState,
+} from "../src/providers/upworkEgoLite.js";
 import { classifyCompanyTierHeuristically, CompanyCache } from "../src/research/companyCache.js";
 import { draftApplicationEmail, sendOrSaveApplicationEmail } from "../src/research/emailService.js";
 import { validateAndFormatEvidence } from "../src/research/evidenceValidator.js";
@@ -771,5 +782,95 @@ describe("File-backed Opportunity Radar Core", () => {
     expect(detectBossRiskOrAuthState({ url: "https://www.zhipin.com/web/geek/job", title: "AI Agent招聘-BOSS直聘", text: "杭州 35-55K" })).toEqual({
       blocked: false,
     });
+  });
+
+  it("parses side-hustle budgets, applies freelance hard filters without agency false positives, and checks HN/Upwork helpers", () => {
+    expect(isSideHustleTrack("side_hustle_global")).toBe(true);
+    expect(isSideHustleTrack("side_hustle_cn")).toBe(true);
+    expect(isSideHustleTrack("active_job_search")).toBe(false);
+
+    expect(parseProjectBudget("Hourly: $55-$85/hr for AI Agent build")).toMatchObject({
+      hourlyUsd: { min: 55, max: 85 },
+    });
+    expect(parseProjectBudget("Fixed price $2,500 or 1500 USDC bounty")).toMatchObject({
+      fixedUsd: { min: 1500, max: 2500 },
+    });
+    expect(parseProjectBudget("项目外包 预算¥8000-1.5万")).toMatchObject({
+      fixedRmb: { min: 8000, max: 15000 },
+    });
+    // Hourly/daily RMB rates must NOT be misclassified as fixed RMB budgets
+    const hourlyRmbParsed = parseProjectBudget("100-500元/时");
+    expect(hourlyRmbParsed.hourlyRmb).toEqual({ min: 100, max: 500 });
+    expect(hourlyRmbParsed.fixedRmb).toBeUndefined();
+    const dailyRmbParsed = parseProjectBudget("300-500元/天");
+    expect(dailyRmbParsed.dailyRmb).toEqual({ min: 300, max: 500 });
+    expect(dailyRmbParsed.fixedRmb).toBeUndefined();
+    // Annual full-time salary should NOT be mistaken for a fixed project budget
+    expect(parseProjectBudget("$180k/yr full-time salary").fixedUsd).toBeUndefined();
+
+    // HN client vs freelancer filter
+    expect(isHnClientSeekingFreelancer("SEEKING WORK | Remote | Senior Engineer available")).toBe(false);
+    expect(isHnClientSeekingFreelancer("SEEKING FREELANCER | Remote | Need TypeScript AI Agent workflow builder")).toBe(true);
+    expect(extractContactEmail("Reach out at founder@agentlab.io for details")).toBe("founder@agentlab.io");
+    expect(decodeHtmlText("Build &amp; deploy<p>MCP server&#x2F;tool")).toBe("Build & deploy\nMCP server/tool");
+
+    // Upwork URL & non-evasive risk guard
+    expect(buildUpworkSearchUrl({ query: "AI Agent", contract_type: "hourly", min_hourly_usd: 50 })).toContain(
+      "hourly_rate=50-",
+    );
+    expect(detectUpworkRiskOrAuthState({ url: "https://www.upwork.com/nx/search/jobs/", title: "Just a moment...", text: "Verify you are human" })).toMatchObject({
+      blocked: true,
+      code: "CLOUDFLARE_CHALLENGE",
+    });
+    expect(detectUpworkRiskOrAuthState({ url: "https://www.upwork.com/ab/account-security/login", title: "Log In" })).toMatchObject({
+      blocked: true,
+      code: "AUTH_REQUIRED",
+    });
+
+    // Side-hustle hardFilter behavior: allows "外包", enforces $50/hr / $1000 / ¥5000, keeps undisclosed budget
+    const { store } = createTestStore();
+    const highBudgetCn = store.ingestLead({
+      provider: "freelance_feeds",
+      rule_id: "v2ex_side_hustle_ai",
+      track: "side_hustle_cn",
+      priority: "high",
+      source_job_id: "v2ex:999001",
+      company: "V2EX/client1",
+      title: "AI Agent 工作流外包开发",
+      salary: "¥12000",
+      description: "需要一位资深工程师定制飞书 AI Agent 工具，预算 1.2万。",
+    }).opportunity!;
+    expect(
+      evaluateHardFilter(highBudgetCn, store, { min_fixed_rmb: 5000, allow_undisclosed_budget: true }).passed,
+    ).toBe(true);
+
+    const lowBudgetGlobal = store.ingestLead({
+      provider: "upwork_ego_lite",
+      rule_id: "upwork_ai_agent_automation",
+      track: "side_hustle_global",
+      priority: "high",
+      source_job_id: "upwork:low1",
+      company: "Upwork Client",
+      title: "Build small scraper",
+      salary: "$25/hr",
+      description: "Simple script, $25/hr max.",
+    }).opportunity!;
+    expect(
+      evaluateHardFilter(lowBudgetGlobal, store, { min_hourly_usd: 50, min_fixed_usd: 1000, allow_undisclosed_budget: true }),
+    ).toMatchObject({ passed: false, reason: "hard_filter:hourly_below_50usd" });
+
+    const undisclosedClear = store.ingestLead({
+      provider: "freelance_feeds",
+      rule_id: "hn_freelance_ai",
+      track: "side_hustle_global",
+      priority: "high",
+      source_job_id: "hn:clear1",
+      company: "Acme AI",
+      title: "SEEKING FREELANCER — MCP Agent Runtime",
+      description: "Looking for senior TS/Python engineer for 4-week contract to build MCP automation tooling.",
+    }).opportunity!;
+    expect(
+      evaluateHardFilter(undisclosedClear, store, { min_hourly_usd: 50, min_fixed_usd: 1000, allow_undisclosed_budget: true }).passed,
+    ).toBe(true);
   });
 });

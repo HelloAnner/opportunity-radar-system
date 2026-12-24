@@ -22,6 +22,7 @@ __pycache__/
 *.py[cod]
 
 # Local runtime data & secrets
+AGENTS.md
 data/
 .env
 .env.*

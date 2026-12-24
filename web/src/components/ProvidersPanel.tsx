@@ -121,7 +121,9 @@ export function ProvidersPanel({ snapshot, onRefresh, onToast }: Props) {
   const bossCircuit =
     snapshot.provider_state.circuits["boss_ego_lite"] ??
     snapshot.provider_state.circuits["boss_agent_cli"];
+  const upworkCircuit = snapshot.provider_state.circuits["upwork_ego_lite"];
   const bossLimits = snapshot.providers_config.boss_ego_lite.global_limits;
+  const upworkLimits = snapshot.providers_config.upwork_ego_lite?.global_limits;
   const allProviderBlocks: Array<{
     provider: ProviderType;
     title: string;
@@ -129,16 +131,28 @@ export function ProvidersPanel({ snapshot, onRefresh, onToast }: Props) {
     rules: StateSnapshot["providers_config"]["hiring_radar"]["rules"];
   }> = [
     {
-      provider: "hiring_radar",
-      title: "Hiring-Radar（官网 ATS）",
-      subtitle: "免登录扫描 24 种全球 ATS 及 170 家国内企业招聘官网（飞书/Moka/北森）",
-      rules: snapshot.providers_config.hiring_radar.rules,
+      provider: "freelance_feeds",
+      title: "副业项目 · 公开 API 源（海外 + 国内）",
+      subtitle: "零风控直连 HN Freelancer、GitHub Bounties、RemoteOK/WWR、V2EX、电鸭社区，自动按副业预算与 AI 契合度筛选",
+      rules: snapshot.providers_config.freelance_feeds?.rules ?? [],
+    },
+    {
+      provider: "upwork_ego_lite",
+      title: "Upwork（Ego Lite 拟人浏览器通道）",
+      subtitle: `复用本机 Ego Lite 会话扫描海外高客单价项目 · 间隔 ${(upworkLimits?.jitter_sec ?? [8, 16]).join("-")}s · 遇登录或 Cloudflare 自动熔断交人工`,
+      rules: snapshot.providers_config.upwork_ego_lite?.rules ?? [],
     },
     {
       provider: "boss_ego_lite",
       title: "Ego Lite（Boss 直聘拟人浏览）",
       subtitle: `真实浏览器会话 + 滚动/停顿/逐字输入 · 每日详情上限 <= ${bossLimits.max_details_per_day} · 间隔 ${bossLimits.jitter_sec.join("-")}s`,
       rules: snapshot.providers_config.boss_ego_lite.rules,
+    },
+    {
+      provider: "hiring_radar",
+      title: "Hiring-Radar（官网 ATS）",
+      subtitle: "免登录扫描 24 种全球 ATS 及 170 家国内企业招聘官网（飞书/Moka/北森）",
+      rules: snapshot.providers_config.hiring_radar.rules,
     },
     {
       provider: "csv_import",
@@ -380,6 +394,28 @@ export function ProvidersPanel({ snapshot, onRefresh, onToast }: Props) {
         </div>
       ) : null}
 
+      {/* Circuit Breaker Notice for Upwork */}
+      {upworkCircuit?.status === "open" ? (
+        <div className="banner-alert" style={{ margin: 0 }}>
+          <div>
+            <strong>Upwork (Ego Lite) 熔断器已开启：</strong> {upworkCircuit.reason}
+            {upworkCircuit.recovery_action ? (
+              <div style={{ fontSize: 11.5, marginTop: 4, opacity: 0.9 }}>{upworkCircuit.recovery_action}</div>
+            ) : null}
+          </div>
+          <button
+            className="btn btn-xs"
+            onClick={async () => {
+              await api.resetUpworkCircuit();
+              onToast("已重置 Upwork (Ego Lite) 熔断器");
+              await onRefresh();
+            }}
+          >
+            <ShieldCheck size={13} /> 重置 Upwork 熔断
+          </button>
+        </div>
+      ) : null}
+
       {/* Per-Provider Declarative Selection Rules */}
       <div className="grid-2">
         {allProviderBlocks.map((block) => (
@@ -403,10 +439,13 @@ export function ProvidersPanel({ snapshot, onRefresh, onToast }: Props) {
                         </div>
                         <div className="opp-meta" style={{ marginTop: 4 }}>
                           <span className="badge blue">{rule.track}</span>
-                          {block.provider === "boss_agent_cli" ? (
+                          {block.provider === "boss_ego_lite" || block.provider === "boss_agent_cli" ? (
                             <span className={`badge ${rule.source_mode === "chat_inbox" ? "purple" : "emerald"}`}>
                               {rule.source_mode === "chat_inbox" ? "消息列表 · chat_inbox" : "岗位扫描 · search"}
                             </span>
+                          ) : null}
+                          {block.provider === "freelance_feeds" && typeof rule.source === "string" ? (
+                            <span className="badge emerald">{rule.source}</span>
                           ) : null}
                           <span className="badge mono">{rule.schedule}</span>
                           <span className={`badge ${rule.enabled ? "emerald" : ""}`}>

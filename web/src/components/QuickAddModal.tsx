@@ -97,6 +97,8 @@ export function QuickAddModal({ onClose, onDone, onToast }: Props) {
               <div className="field">
                 <label>赛道分类</label>
                 <select className="select" value={track} onChange={(e) => setTrack(e.target.value)}>
+                  <option value="side_hustle_global">海外副业 / 远程项目 (side_hustle_global)</option>
+                  <option value="side_hustle_cn">国内副业 / 定制开发 (side_hustle_cn)</option>
                   <option value="active_job_search">主动求职 (active_job_search)</option>
                   <option value="market_benchmark">市场对标 (market_benchmark)</option>
                   <option value="strategic_company_watch">重点公司关注 (strategic_company_watch)</option>

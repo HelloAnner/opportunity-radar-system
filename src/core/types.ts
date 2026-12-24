@@ -14,6 +14,8 @@ export type ProviderType =
   | "hiring_radar"
   | "boss_ego_lite"
   | "boss_agent_cli" // legacy alias preserved for existing cards on disk
+  | "freelance_feeds"
+  | "upwork_ego_lite"
   | "csv_import"
   | "url_watch"
   | "manual";
@@ -132,6 +134,10 @@ export interface BossMeta {
   greeted?: boolean;
   applied?: boolean;
   wechat_requested?: boolean;
+  can_send_resume?: boolean;
+  can_exchange_wechat?: boolean;
+  resume_disabled_reason?: string;
+  wechat_disabled_reason?: string;
 }
 
 export interface ConversationMessage {
@@ -140,6 +146,8 @@ export interface ConversationMessage {
   channel: "boss" | "web" | "telegram" | "research" | "email";
   content: string;
   ts: string;
+  delivery?: "pending" | "delivered" | "failed";
+  delivery_error?: string;
 }
 
 export interface OpportunitySections {
@@ -265,6 +273,11 @@ export interface ActivityEvent {
 export const HardFilterSchema = z
   .object({
     min_salary_k: z.number().optional(),
+    min_hourly_usd: z.number().optional(),
+    min_fixed_usd: z.number().optional(),
+    min_hourly_rmb: z.number().optional(),
+    min_fixed_rmb: z.number().optional(),
+    allow_undisclosed_budget: z.boolean().optional(),
     max_posting_age_days: z.number().optional(),
     max_hr_active_days: z.number().optional(),
     block_agencies: z.boolean().optional(),
@@ -325,6 +338,7 @@ export const BossRuleSchema = z.object({
   education: z.string().optional(),
   welfare: z.string().optional(),
   active: z.string().optional(),
+  job_type: z.enum(["all", "full_time", "part_time"]).optional(),
   url: z.string().optional(),
   max_pages: z.number().default(2),
   max_items: z.number().default(20),
@@ -368,6 +382,47 @@ export const UrlWatchRuleSchema = z.object({
 });
 
 export type UrlWatchRule = z.infer<typeof UrlWatchRuleSchema>;
+
+export const FreelanceFeedRuleSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  track: z.string().default("side_hustle_global"),
+  enabled: z.boolean().default(true),
+  schedule: z.string().default("0 */4 * * *"),
+  source: z.enum(["hn_freelance", "github_bounties", "remote_boards", "v2ex", "eleduck"]),
+  keywords: z.array(z.string()).optional(),
+  exclude_keywords: z.array(z.string()).optional(),
+  nodes: z.array(z.string()).optional(),
+  languages: z.array(z.string()).optional(),
+  recent_days: z.number().default(30),
+  max_items: z.number().default(15),
+  hard_filter: HardFilterSchema,
+  priority: z
+    .enum(["high", "normal", "low", "watchlist_override"])
+    .default("high"),
+});
+
+export type FreelanceFeedRule = z.infer<typeof FreelanceFeedRuleSchema>;
+
+export const UpworkRuleSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  track: z.string().default("side_hustle_global"),
+  enabled: z.boolean().default(true),
+  schedule: z.string().default("0 */4 * * *"),
+  query: z.string().default("AI Agent automation"),
+  url: z.string().optional(),
+  contract_type: z.enum(["all", "hourly", "fixed"]).default("all"),
+  min_hourly_usd: z.number().optional(),
+  min_fixed_usd: z.number().optional(),
+  max_items: z.number().default(15),
+  hard_filter: HardFilterSchema,
+  priority: z
+    .enum(["high", "normal", "low", "watchlist_override"])
+    .default("high"),
+});
+
+export type UpworkRule = z.infer<typeof UpworkRuleSchema>;
 
 export const ProvidersConfigSchema = z.object({
   providers: z.object({
@@ -423,6 +478,39 @@ export const ProvidersConfigSchema = z.object({
         rules: z.array(UrlWatchRuleSchema).default([]),
       })
       .default({ enabled: true, rules: [] }),
+    freelance_feeds: z
+      .object({
+        enabled: z.boolean().default(true),
+        rules: z.array(FreelanceFeedRuleSchema).default([]),
+      })
+      .default({ enabled: true, rules: [] }),
+    upwork_ego_lite: z
+      .object({
+        enabled: z.boolean().default(true),
+        ego_binary: z.string().default("ego-browser"),
+        global_limits: z
+          .object({
+            jitter_sec: z.tuple([z.number(), z.number()]).default([8, 16]),
+            scroll_steps: z.number().default(3),
+            quit_app_after_task: z.boolean().default(false),
+          })
+          .default({
+            jitter_sec: [8, 16],
+            scroll_steps: 3,
+            quit_app_after_task: false,
+          }),
+        rules: z.array(UpworkRuleSchema).default([]),
+      })
+      .default({
+        enabled: true,
+        ego_binary: "ego-browser",
+        global_limits: {
+          jitter_sec: [8, 16],
+          scroll_steps: 3,
+          quit_app_after_task: false,
+        },
+        rules: [],
+      }),
   }),
 });
 

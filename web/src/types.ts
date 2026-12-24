@@ -9,6 +9,8 @@ export type ProviderType =
   | "hiring_radar"
   | "boss_ego_lite"
   | "boss_agent_cli" // legacy alias for existing cards
+  | "freelance_feeds"
+  | "upwork_ego_lite"
   | "csv_import"
   | "url_watch"
   | "manual";
@@ -31,6 +33,10 @@ export interface BossMeta {
   greeted?: boolean;
   applied?: boolean;
   wechat_requested?: boolean;
+  can_send_resume?: boolean;
+  can_exchange_wechat?: boolean;
+  resume_disabled_reason?: string;
+  wechat_disabled_reason?: string;
 }
 
 export interface ResumeAttachmentInfo {
@@ -46,6 +52,8 @@ export interface ConversationMessage {
   channel: "boss" | "web" | "telegram" | "research" | "email";
   content: string;
   ts: string;
+  delivery?: "pending" | "delivered" | "failed";
+  delivery_error?: string;
 }
 
 export interface OpportunitySections {
@@ -196,6 +204,17 @@ export interface StateSnapshot {
     };
     csv_import: { enabled: boolean; watch_dir: string; rules: RuleSummary[] };
     url_watch: { enabled: boolean; rules: RuleSummary[] };
+    freelance_feeds?: { enabled: boolean; rules: RuleSummary[] };
+    upwork_ego_lite?: {
+      enabled: boolean;
+      ego_binary: string;
+      global_limits: {
+        jitter_sec: [number, number];
+        scroll_steps?: number;
+        quit_app_after_task?: boolean;
+      };
+      rules: RuleSummary[];
+    };
   };
   provider_state: {
     circuits: Record<string, { status: "closed" | "open"; reason?: string; opened_at?: string; recovery_action?: string }>;

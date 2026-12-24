@@ -77,7 +77,13 @@ export class RadarScheduler {
     let ingestedAny = false;
 
     const runIfDue = async (
-      provider: "hiring_radar" | "boss_ego_lite" | "csv_import" | "url_watch",
+      provider:
+        | "hiring_radar"
+        | "boss_ego_lite"
+        | "freelance_feeds"
+        | "upwork_ego_lite"
+        | "csv_import"
+        | "url_watch",
       enabled: boolean,
       rules: Array<{ id: string; enabled: boolean; schedule: string }>,
     ) => {
@@ -92,8 +98,10 @@ export class RadarScheduler {
     };
 
     await runIfDue("hiring_radar", cfg.hiring_radar.enabled, cfg.hiring_radar.rules);
+    await runIfDue("freelance_feeds", cfg.freelance_feeds.enabled, cfg.freelance_feeds.rules);
     await runIfDue("csv_import", cfg.csv_import.enabled, cfg.csv_import.rules);
     await runIfDue("url_watch", cfg.url_watch.enabled, cfg.url_watch.rules);
+    await runIfDue("upwork_ego_lite", cfg.upwork_ego_lite.enabled, cfg.upwork_ego_lite.rules);
     await runIfDue("boss_ego_lite", cfg.boss_ego_lite.enabled, cfg.boss_ego_lite.rules);
 
     if (ingestedAny) {

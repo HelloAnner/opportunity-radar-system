@@ -57,12 +57,13 @@ export const api = {
     ),
   bossAction: (
     id: string,
-    action: "greet" | "send_resume" | "exchange_wechat" | "sync_chat",
+    action: "greet" | "send_message" | "send_resume" | "exchange_wechat" | "sync_chat",
     message?: string,
+    async = true,
   ) =>
-    req<{ ok: boolean; message: string; opportunity: OpportunityItem; counts: Record<Stage, number> }>(
+    req<{ ok: boolean; queued?: boolean; message_id?: string; message: string; opportunity: OpportunityItem; counts: Record<Stage, number> }>(
       `/api/opportunities/${encodeURIComponent(id)}/boss-action`,
-      { method: "POST", body: JSON.stringify({ action, message }) },
+      { method: "POST", body: JSON.stringify({ action, message, async }) },
     ),
   draftReply: (id: string, instruction?: string) =>
     req<{ draft: string }>(`/api/opportunities/${encodeURIComponent(id)}/draft-reply`, {
@@ -134,7 +135,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ filename, csv_text }),
     }),
-  runProviders: (opts?: { provider?: ProviderType; rule_id?: string; evaluate_queue?: boolean }) =>
+  runProviders: (opts?: { provider?: ProviderType; rule_id?: string; evaluate_queue?: boolean; async?: boolean }) =>
     req<{ ruleResults: unknown[]; queueReport: unknown; counts: Record<Stage, number> }>(
       "/api/providers/run",
       { method: "POST", body: JSON.stringify(opts ?? {}) },
@@ -148,6 +149,13 @@ export const api = {
       circuit: { status: "closed" | "open"; reason?: string; recovery_action?: string } | null;
     }>("/api/providers/boss/status"),
   resetBossCircuit: () => req<{ ok: boolean }>("/api/providers/boss/reset-circuit", { method: "POST", body: "{}" }),
+  getUpworkStatus: () =>
+    req<{
+      provider: string;
+      runtime: { available: boolean; binary: string; version: string; error?: string };
+      circuit: { status: "closed" | "open"; reason?: string; recovery_action?: string } | null;
+    }>("/api/providers/upwork/status"),
+  resetUpworkCircuit: () => req<{ ok: boolean }>("/api/providers/upwork/reset-circuit", { method: "POST", body: "{}" }),
   getPackages: () => req<{ packages: ProviderPackageStatus[] }>("/api/providers/packages"),
   installPackage: (id: string) =>
     req<{ id: string; ok: boolean; logs: string[]; error?: string; health?: ProviderPackageStatus }>(

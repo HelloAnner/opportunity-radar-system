@@ -57,6 +57,12 @@ function bootstrap() {
         `${reason}\n${recovery ?? "Please finish login or verification in Ego Lite and reset the circuit breaker."}`,
       );
     },
+    onUpworkCircuitTripped: async (reason, recovery) => {
+      await telegram.sendAlert(
+        "[AUTH_REQUIRED] upwork_ego_lite circuit paused",
+        `${reason}\n${recovery ?? "Please finish login or Cloudflare check in Ego Lite and reset the Upwork circuit breaker."}`,
+      );
+    },
   });
 
   return { paths, config, store, installer, runner, researchWorker, telegram };

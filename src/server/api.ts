@@ -23,6 +23,7 @@ import {
   performBossAction,
   type BossInteractiveAction,
 } from "../providers/bossEgoLite.js";
+import { checkUpworkEgoLiteHealth } from "../providers/upworkEgoLite.js";
 import {
   draftApplicationEmail,
   listResumeAttachments,
@@ -409,20 +410,128 @@ export function createRadarServer(deps: ServerDeps): http.Server {
         return;
       }
 
-      // ---- Boss Interactive Quick Actions (greet / send_resume / exchange_wechat / sync_chat) ----
+      // ---- Boss Interactive Quick Actions (optimistic async by default + background DOM self-check) ----
       const bossActionMatch = pathname.match(/^\/api\/opportunities\/([^/]+)\/boss-action$/);
       if (method === "POST" && bossActionMatch) {
         const id = decodeURIComponent(bossActionMatch[1]!);
         const body = await readJsonBody(req);
         const action = String(body.action ?? "") as BossInteractiveAction;
-        if (!["greet", "send_resume", "exchange_wechat", "sync_chat"].includes(action)) {
+        if (!["greet", "send_message", "send_resume", "exchange_wechat", "sync_chat"].includes(action)) {
           return sendJson(res, 400, { error: `Unsupported boss action: ${action}` });
         }
-        const message = body.message !== undefined ? String(body.message) : undefined;
-        const result = await performBossAction(store, id, action, message);
+        const rec = store.get(id);
+        if (!rec) return sendJson(res, 404, { error: "Opportunity not found" });
+
+        const message = body.message !== undefined ? String(body.message).trim() : undefined;
+        if (action === "send_message" && !message) {
+          return sendJson(res, 400, { error: "Message cannot be empty" });
+        }
+
+        const isAsync = body.async !== false;
+        if (!isAsync) {
+          const result = await performBossAction(store, id, action, message);
+          const latest = store.get(id)!;
+          sendJson(res, 200, {
+            ...result,
+            opportunity: {
+              ...latest.frontmatter,
+              sections: latest.sections,
+              filePath: latest.filePath,
+            },
+            counts: store.getStageCounts(),
+          });
+          return;
+        }
+
+        // Optimistic write right away (<5ms) so frontend never blocks
+        let pendingMsgId: string | undefined;
+        const meta = { ...(rec.frontmatter.boss_meta ?? {}) };
+        if (action === "send_message" || action === "greet") {
+          meta.greeted = true;
+          rec.frontmatter.boss_meta = meta;
+          store.saveRecord(rec);
+          const appended = store.appendConversationMessage(id, {
+            role: "me",
+            channel: "boss",
+            content: message || "【Boss打招呼】发起沟通",
+            delivery: "pending",
+          });
+          pendingMsgId = appended.message.id;
+        } else if (action === "send_resume") {
+          meta.applied = true;
+          rec.frontmatter.boss_meta = meta;
+          store.saveRecord(rec);
+          const appended = store.appendConversationMessage(id, {
+            role: "me",
+            channel: "boss",
+            content: "【简历卡片】已发送我的附件资料",
+            delivery: "pending",
+          });
+          pendingMsgId = appended.message.id;
+        } else if (action === "exchange_wechat") {
+          meta.wechat_requested = true;
+          rec.frontmatter.boss_meta = meta;
+          store.saveRecord(rec);
+          const appended = store.appendConversationMessage(id, {
+            role: "me",
+            channel: "boss",
+            content: "【微信交换】已发起交换微信请求，等待对方同意",
+            delivery: "pending",
+          });
+          pendingMsgId = appended.message.id;
+        }
+
+        // Background serialized execution via Ego Lite with DOM self-check -> green/red dot update via SSE
+        void performBossAction(store, id, action, message, { skipOptimisticAppend: true })
+          .then((resAction) => {
+            if (pendingMsgId) {
+              store.updateConversationMessageDelivery(
+                id,
+                pendingMsgId,
+                resAction.ok && resAction.verified !== false ? "delivered" : "failed",
+                resAction.ok && resAction.verified !== false ? undefined : resAction.message,
+              );
+            }
+          })
+          .catch((err) => {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            // Roll back optimistic state flags & record live Boss restriction so UI greys out accurately
+            const cur = store.get(id);
+            if (cur) {
+              const m = { ...(cur.frontmatter.boss_meta ?? {}) };
+              if (action === "send_resume") {
+                m.applied = false;
+                if (/不允许发简历|双方回复|尚未回复/.test(errMsg)) {
+                  m.can_send_resume = false;
+                  m.resume_disabled_reason = errMsg.replace(/^BOSS 当前不允许发简历/, "").replace(/^[（(]|[）)]$/g, "") || "双方回复后可用";
+                }
+              } else if (action === "exchange_wechat") {
+                m.wechat_requested = false;
+                if (/不可交换微信|双方回复|尚未回复/.test(errMsg)) {
+                  m.can_exchange_wechat = false;
+                  m.wechat_disabled_reason = errMsg.replace(/^BOSS 当前不可交换微信/, "").replace(/^[（(]|[）)]$/g, "") || "双方回复后可用";
+                }
+              }
+              cur.frontmatter.boss_meta = m;
+              store.saveRecord(cur);
+            }
+            if (pendingMsgId) {
+              store.updateConversationMessageDelivery(id, pendingMsgId, "failed", errMsg);
+            }
+            store.emitActivity({
+              type: "system",
+              opportunity_id: id,
+              provider: "boss_ego_lite",
+              message: `后台发送校验未通过 [${action}]: ${errMsg.slice(0, 140)}`,
+            });
+          });
+
         const latest = store.get(id)!;
         sendJson(res, 200, {
-          ...result,
+          ok: true,
+          queued: true,
+          message_id: pendingMsgId,
+          message: "已入队后台发送",
           opportunity: {
             ...latest.frontmatter,
             sections: latest.sections,
@@ -784,26 +893,34 @@ export function createRadarServer(deps: ServerDeps): http.Server {
         const provider = body.provider as ProviderType | undefined;
         const ruleId = body.rule_id as string | undefined;
         const evalQueue = body.evaluate_queue !== false;
+        const isAsync = body.async === true;
 
-        let ruleResults;
-        if (provider && ruleId) {
-          ruleResults = [await runner.runRule(provider, ruleId)];
-        } else if (provider) {
-          ruleResults = await runner.runProvider(provider);
-        } else {
-          ruleResults = await runner.runAllEnabled();
+        const executeRun = async () => {
+          const ruleResults =
+            provider && ruleId
+              ? [await runner.runRule(provider, ruleId)]
+              : provider
+                ? await runner.runProvider(provider)
+                : await runner.runAllEnabled();
+          const queueReport = evalQueue
+            ? await processQueue(store, {
+                resolveCompanyTier: (rec) => researchWorker.companyCache.getTierForOpportunity(rec)?.tier,
+                onPromotedToKanban: async (rec) => {
+                  researchWorker.enqueueAutoResearch(rec.frontmatter.id);
+                  await telegram.sendKanbanCard(rec);
+                },
+              })
+            : null;
+          return { ruleResults, queueReport };
+        };
+
+        if (isAsync) {
+          void executeRun().catch(() => {});
+          sendJson(res, 200, { ok: true, queued: true, ruleResults: [], queueReport: null, counts: store.getStageCounts() });
+          return;
         }
 
-        const queueReport = evalQueue
-          ? await processQueue(store, {
-              resolveCompanyTier: (rec) => researchWorker.companyCache.getTierForOpportunity(rec)?.tier,
-              onPromotedToKanban: async (rec) => {
-                researchWorker.enqueueAutoResearch(rec.frontmatter.id);
-                await telegram.sendKanbanCard(rec);
-              },
-            })
-          : null;
-
+        const { ruleResults, queueReport } = await executeRun();
         sendJson(res, 200, { ruleResults, queueReport, counts: store.getStageCounts() });
         return;
       }
@@ -824,6 +941,24 @@ export function createRadarServer(deps: ServerDeps): http.Server {
       if (method === "POST" && pathname === "/api/providers/boss/reset-circuit") {
         store.resetCircuit("boss_ego_lite");
         store.resetCircuit("boss_agent_cli");
+        sendJson(res, 200, { ok: true, provider_state: store.getProviderState() });
+        return;
+      }
+
+      // ---- Upwork Ego Lite Runtime Health & Circuit Reset ----
+      if (method === "GET" && pathname === "/api/providers/upwork/status") {
+        const upworkCfg = store.config.loadProvidersConfig().providers.upwork_ego_lite;
+        const runtime = await checkUpworkEgoLiteHealth(upworkCfg);
+        sendJson(res, 200, {
+          provider: "upwork_ego_lite",
+          runtime,
+          circuit: store.getProviderState().circuits["upwork_ego_lite"] ?? null,
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/providers/upwork/reset-circuit") {
+        store.resetCircuit("upwork_ego_lite");
         sendJson(res, 200, { ok: true, provider_state: store.getProviderState() });
         return;
       }

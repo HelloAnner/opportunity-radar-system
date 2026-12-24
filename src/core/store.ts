@@ -766,6 +766,8 @@ export class RadarStore extends EventEmitter {
       channel: msg.channel,
       content: msg.content.trim(),
       ts: msg.ts ?? new Date().toISOString(),
+      ...(msg.delivery ? { delivery: msg.delivery } : {}),
+      ...(msg.delivery_error ? { delivery_error: msg.delivery_error } : {}),
     };
     rec.sections.conversation = [...(rec.sections.conversation ?? []), created];
     this.saveRecord(rec);
@@ -775,6 +777,29 @@ export class RadarStore extends EventEmitter {
       message: `[${created.channel}/${created.role}] ${rec.frontmatter.company}: ${created.content.slice(0, 72)}`,
     });
     return { record: rec, message: created };
+  }
+
+  updateConversationMessageDelivery(
+    id: string,
+    msgId: string,
+    delivery: "pending" | "delivered" | "failed",
+    error?: string,
+  ): OpportunityRecord | undefined {
+    const rec = this.records.get(id);
+    if (!rec) return undefined;
+    let changed = false;
+    rec.sections.conversation = (rec.sections.conversation ?? []).map((m) => {
+      if (m.id !== msgId) return m;
+      changed = true;
+      const updated: ConversationMessage = { ...m, delivery };
+      if (error) updated.delivery_error = error;
+      else delete updated.delivery_error;
+      return updated;
+    });
+    if (changed) {
+      this.saveRecord(rec);
+    }
+    return rec;
   }
 
   muteCompany(id: string, actor = "human"): OpportunityRecord {

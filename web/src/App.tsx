@@ -9,6 +9,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileCheck2,
   FlaskConical,
   Hand,
@@ -44,7 +46,17 @@ import type { ConversationMessage, OpportunityItem, StateSnapshot } from "./type
 
 type DeckKey = "inbox" | "active" | "rejected";
 type PoolViewKey = "all" | "target" | "warmup" | "normal" | "active";
-type SourceFilterKey = "all" | "boss_search" | "boss_chat" | "hiring_radar" | "csv_import" | "url_watch" | "manual";
+type SourceFilterKey =
+  | "all"
+  | "freelance_feeds"
+  | "upwork_ego_lite"
+  | "boss_side_hustle"
+  | "boss_search"
+  | "boss_chat"
+  | "hiring_radar"
+  | "csv_import"
+  | "url_watch"
+  | "manual";
 
 function resolvePoolBucket(item: OpportunityItem): Exclude<PoolViewKey, "all"> {
   if (item.stage === "03_pool" || item.stage === "04_dossiers") return "active";
@@ -62,6 +74,12 @@ const POOL_LABELS: Record<PoolViewKey, string> = {
 };
 
 function getCardSourceKind(item: OpportunityItem): Exclude<SourceFilterKey, "all"> {
+  if (item.provider === "freelance_feeds" || item.providers.includes("freelance_feeds")) {
+    return "freelance_feeds";
+  }
+  if (item.provider === "upwork_ego_lite" || item.providers.includes("upwork_ego_lite")) {
+    return "upwork_ego_lite";
+  }
   if (
     item.boss_meta?.source_kind === "chat_inbox" ||
     item.rule_id.includes("chat") ||
@@ -75,6 +93,9 @@ function getCardSourceKind(item: OpportunityItem): Exclude<SourceFilterKey, "all
     item.providers.includes("boss_ego_lite") ||
     item.providers.includes("boss_agent_cli")
   ) {
+    if (item.track.startsWith("side_hustle") || item.rule_id.includes("side_")) {
+      return "boss_side_hustle";
+    }
     return "boss_search";
   }
   if (item.provider === "csv_import") return "csv_import";
@@ -85,13 +106,88 @@ function getCardSourceKind(item: OpportunityItem): Exclude<SourceFilterKey, "all
 
 const SOURCE_LABELS: Record<SourceFilterKey, string> = {
   all: "全部来源",
-  boss_search: "Boss · 岗位",
-  boss_chat: "Boss · 消息",
-  hiring_radar: "官网 / ATS",
+  freelance_feeds: "外部 Feed",
+  upwork_ego_lite: "Upwork",
+  boss_side_hustle: "直连 · 兼职/FDE",
+  boss_search: "直连 · 列表",
+  boss_chat: "直连 · 消息",
+  hiring_radar: "公开官网",
   csv_import: "CSV 导入",
   url_watch: "URL / RSS",
   manual: "手动录入",
 };
+
+function sanitizeContactTitle(title?: string): string {
+  const t = (title || "").trim();
+  if (!t) return "";
+  if (/招聘|猎头|HR|人事/i.test(t)) return "联系人";
+  return t;
+}
+
+function formatLocalTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(11, 16);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function formatLocalDateLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+  if (sameDay(d, now)) return "今天";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(d, yesterday)) return "昨天";
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+type ParsedBossCard =
+  | { kind: "greeting"; text: string }
+  | { kind: "resume_request"; title: string; subtitle: string }
+  | { kind: "resume_sent"; title: string; subtitle: string }
+  | { kind: "wechat"; title: string; subtitle: string }
+  | { kind: "text"; text: string };
+
+function parseBossRichMessage(m: ConversationMessage): ParsedBossCard {
+  const raw = (m.content || "").trim();
+  if (/^【Boss打招呼】|^【职位卡片】/.test(raw)) {
+    return { kind: "greeting", text: raw.replace(/^【(?:Boss打招呼|职位卡片)】/, "").trim() || raw };
+  }
+  if (/^\[简历卡片\]$|^【求简历卡片】|^【简历卡片】|^\[Ego Lite\] 已触发发送简历/.test(raw)) {
+    const detail = raw
+      .replace(/^\[简历卡片\]$|^【(?:求简历卡片|简历卡片)】|^\[Ego Lite\]\s*/, "")
+      .trim();
+    if (m.role === "me") {
+      return {
+        kind: "resume_sent",
+        title: "已发送个人资料",
+        subtitle: detail || "已通过实时通道向对方发送附件资料",
+      };
+    }
+    return {
+      kind: "resume_request",
+      title: "对方请求查看个人资料",
+      subtitle:
+        detail ||
+        "对方发起了资料查看请求卡片。确认有意向后，可直接点击下方「发送资料」确认投送。",
+    };
+  }
+  if (/^【微信交换】|^\[Ego Lite\] 已触发交换微信/.test(raw)) {
+    const detail = raw.replace(/^【微信交换】|^\[Ego Lite\]\s*/, "").trim();
+    return {
+      kind: "wechat",
+      title: m.role === "me" ? "已发起交换微信请求" : "对方发起交换微信",
+      subtitle: detail || "交换联系方式，对方同意后将自动显示",
+    };
+  }
+  return { kind: "text", text: raw };
+}
 
 const DECK_LABELS: Record<DeckKey, string> = {
   inbox: "待处理",
@@ -217,6 +313,24 @@ export function App() {
   const [poolView, setPoolView] = useState<PoolViewKey>("all");
   const [sourceFilter, setSourceFilter] = useState<SourceFilterKey>("all");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [showRoleTitle, setShowRoleTitle] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("radar-show-title") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleShowRoleTitle = () => {
+    setShowRoleTitle((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("radar-show-title", next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     typeof document !== "undefined" && document.documentElement.dataset.theme === "dark"
       ? "dark"
@@ -323,6 +437,9 @@ export function App() {
   const sourceCounts = useMemo(() => {
     const counts: Record<SourceFilterKey, number> = {
       all: activeStageList.length,
+      freelance_feeds: 0,
+      upwork_ego_lite: 0,
+      boss_side_hustle: 0,
       boss_search: 0,
       boss_chat: 0,
       hiring_radar: 0,
@@ -437,23 +554,83 @@ export function App() {
     }
   };
 
-  // Boss Interactive Quick Actions
-  const handleBossQuickAction = async (
-    action: "greet" | "send_resume" | "exchange_wechat" | "sync_chat",
+  // Boss Interactive Quick Actions: 0ms optimistic UI + silent background Ego Lite execution + self-check green/red dot
+  const handleBossQuickAction = (
+    action: "greet" | "send_message" | "send_resume" | "exchange_wechat" | "sync_chat",
+    overrideMessage?: string,
   ) => {
-    if (!current || busyAction) return;
-    setBusyAction(action);
-    try {
-      const msg = draft.trim() || undefined;
-      const res = await api.bossAction(current.id, action, msg);
-      if (action === "greet" && msg) setDraft("");
-      showToast(res.message);
-      await refresh();
-    } catch (err) {
-      showToast(`Boss 操作失败: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setBusyAction(null);
+    if (!current) return;
+    const targetId = current.id;
+    const msg = (overrideMessage ?? draft.trim()) || undefined;
+    if (action === "send_message" && !msg) return;
+
+    if ((action === "greet" || action === "send_message") && msg) {
+      setDraft("");
     }
+
+    // Optimistic local state update right away (0ms, zero blocking, zero toast)
+    if (action !== "sync_chat") {
+      const optimisticText =
+        action === "send_message"
+          ? msg!
+          : action === "greet"
+            ? msg || "【Boss打招呼】发起沟通"
+            : action === "send_resume"
+              ? "【简历卡片】已发送我的附件资料"
+              : "【微信交换】已发起交换微信请求，等待对方同意";
+      const tempMsg: ConversationMessage = {
+        id: `opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        role: "me",
+        channel: "boss",
+        content: optimisticText,
+        ts: new Date().toISOString(),
+        delivery: "pending",
+      };
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          opportunities: prev.opportunities.map((o) => {
+            if (o.id !== targetId) return o;
+            const nextMeta = { ...(o.boss_meta ?? {}) };
+            if (action === "greet" || action === "send_message") nextMeta.greeted = true;
+            if (action === "send_resume") nextMeta.applied = true;
+            if (action === "exchange_wechat") nextMeta.wechat_requested = true;
+            return {
+              ...o,
+              boss_meta: nextMeta,
+              sections: {
+                ...o.sections,
+                conversation: [...(o.sections.conversation ?? []), tempMsg],
+              },
+            };
+          }),
+        };
+      });
+    }
+
+    // Fire-and-forget async request; backend returns in <5ms and SSE updates green/red delivery dot after DOM self-check
+    void api
+      .bossAction(targetId, action, msg, true)
+      .then((res) => {
+        if (res.opportunity) {
+          setSnapshot((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  counts: res.counts ?? prev.counts,
+                  opportunities: prev.opportunities.map((o) =>
+                    o.id === targetId ? res.opportunity : o,
+                  ),
+                }
+              : prev,
+          );
+        }
+      })
+      .catch(() => {
+        // Silent failure handling: refresh state so any server-side red dot renders cleanly
+        void refresh();
+      });
   };
 
   // AI Draft Reply / Email into the bottom input box
@@ -507,7 +684,7 @@ export function App() {
   };
 
   // Bottom Right Primary Send / Handle button
-  const handlePrimarySubmit = async () => {
+  const handlePrimarySubmit = async (opts?: { localOnly?: boolean }) => {
     if (!current || busyAction) return;
 
     if (current.stage === "99_archive") {
@@ -528,6 +705,12 @@ export function App() {
       return;
     }
 
+    // On Boss cards, when sending as "me" without localOnly, really send to BOSS via Ego Lite!
+    if (isBossCard && trimmed && senderRole === "me" && !opts?.localOnly) {
+      await handleBossQuickAction("send_message", trimmed);
+      return;
+    }
+
     setBusyAction("send");
     try {
       if (trimmed) {
@@ -542,10 +725,10 @@ export function App() {
         setSenderRole("me");
         showToast(
           askAiOnSend
-            ? "已发送并生成 AI 回复建议"
+            ? "已记录并生成 AI 回复建议"
             : current.stage === "02_kanban"
-              ? "已记录消息并转入「跟进中」（后台自动查背调）"
-              : "已添加到对话记录",
+              ? "已本地记录消息并转入「跟进中」（后台自动查背调）"
+              : "已添加到本地对话记录",
         );
         await refresh();
       } else {
@@ -579,33 +762,16 @@ export function App() {
     e.target.value = "";
   };
 
-  const handleScanBossChat = async () => {
-    setSyncingProviders(true);
-    showToast("正在扫描 Boss 消息列表与历史对话，请稍候…");
-    try {
-      const res = await api.runProviders({
+  const handleScanBossChat = () => {
+    // Silent background inbox sync; incoming replies appear automatically via SSE
+    void api
+      .runProviders({
         provider: "boss_ego_lite",
         rule_id: "boss_chat_unread",
         evaluate_queue: true,
-      });
-      const r = (res.ruleResults[0] as
-        | { fetched?: number; ingested?: number; deduped?: number; error?: string }
-        | undefined);
-      if (r?.error) {
-        showToast(`Boss 消息扫描异常: ${r.error}`);
-      } else if ((r?.fetched ?? 0) === 0) {
-        showToast("近期无新增未读或待回复的 Boss 消息");
-      } else {
-        showToast(
-          `Boss 消息扫描完成：命中 ${r?.fetched ?? 0} 条，新增 ${r?.ingested ?? 0} 张，更新 ${r?.deduped ?? 0} 张`,
-        );
-      }
-      await refresh();
-    } catch (err) {
-      showToast(`Boss 消息扫描失败: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSyncingProviders(false);
-    }
+        async: true,
+      })
+      .catch(() => {});
   };
 
   const handleRunProviders = async () => {
@@ -641,6 +807,21 @@ export function App() {
     !current.sections.dossier.includes("Pending follow-up pool research");
   const sources = current ? parseSources(current.sections.sources || "") : [];
   const messages: ConversationMessage[] = current?.sections.conversation ?? [];
+  const hasRecruiterReply = messages.some((m) => m.role === "recruiter");
+  const canSendResume = !isBossCard
+    ? true
+    : current?.boss_meta?.can_send_resume !== undefined
+      ? current.boss_meta.can_send_resume
+      : hasRecruiterReply;
+  const canExchangeWechat = !isBossCard
+    ? true
+    : current?.boss_meta?.can_exchange_wechat !== undefined
+      ? current.boss_meta.can_exchange_wechat
+      : hasRecruiterReply;
+  const resumeDisabledReason =
+    current?.boss_meta?.resume_disabled_reason || "对方回复后可用";
+  const wechatDisabledReason =
+    current?.boss_meta?.wechat_disabled_reason || "对方回复后可用";
 
   return (
     <div className="bento-shell">
@@ -659,7 +840,7 @@ export function App() {
             <div className="sidebar-brand">
               <div className="brand-dot" />
               <div style={{ minWidth: 0 }}>
-                <div className="brand-title">机会雷达</div>
+                <div className="brand-title">Radar Console</div>
                 <div className="brand-sub">{snapshot.runtime.llm_model || snapshot.runtime.llm_mode}</div>
               </div>
             </div>
@@ -669,6 +850,9 @@ export function App() {
                 <div className="sidebar-label">信息来源</div>
                 {([
                   "all",
+                  "freelance_feeds",
+                  "upwork_ego_lite",
+                  "boss_side_hustle",
                   "boss_search",
                   "boss_chat",
                   "hiring_radar",
@@ -765,7 +949,7 @@ export function App() {
               >
                 <span className="nav-row-left">
                   <Bot size={14} />
-                  <span>简历与日志</span>
+                  <span>配置与日志</span>
                 </span>
               </button>
             </div>
@@ -816,13 +1000,21 @@ export function App() {
               ) : (
                 <div className="stage-crumb">
                   <span className="crumb-strong">
-                    {mainView === "providers" ? "源与规则管理" : "简历、配置与活动日志"}
+                    {mainView === "providers" ? "源与规则管理" : "资料、配置与活动日志"}
                   </span>
                 </div>
               )}
             </div>
 
             <div className="topbar-right">
+              <button
+                className="soft-pill-btn"
+                onClick={toggleShowRoleTitle}
+                title={showRoleTitle ? "当前显示岗位名称（小字），点击隐藏以防工位旁观" : "已隐藏岗位名称（低调模式），点击临时显示"}
+              >
+                {showRoleTitle ? <Eye size={13} /> : <EyeOff size={13} />}
+                {showRoleTitle ? "显标题" : "隐标题"}
+              </button>
               <button
                 className="soft-pill-btn"
                 onClick={toggleTheme}
@@ -833,7 +1025,7 @@ export function App() {
                 {theme === "dark" ? "亮色" : "暗色"}
               </button>
               <button className="soft-pill-btn" onClick={handleScanBossChat} disabled={syncingProviders}>
-                <MessageCircle size={12} /> 扫 Boss 消息
+                <MessageCircle size={12} /> 拉取消息
               </button>
               <button className="soft-pill-btn" onClick={() => setShowAdd(true)}>
                 <Plus size={13} /> 录入
@@ -894,13 +1086,13 @@ export function App() {
                     className={`card-tab-btn ${cardTab === "jd" ? "active" : ""}`}
                     onClick={() => setCardTab("jd")}
                   >
-                    <Briefcase size={13} /> 岗位描述
+                    <Briefcase size={13} /> 详情说明
                   </button>
                   <button
                     className={`card-tab-btn ${cardTab === "intel" ? "active" : ""}`}
                     onClick={() => setCardTab("intel")}
                   >
-                    <FlaskConical size={13} /> 背调档案
+                    <FlaskConical size={13} /> 背景调研
                     {hasDossier ? <span className="tab-dot emerald" /> : null}
                     {current.research_status === "running" ? <Loader2 size={11} className="spin" /> : null}
                   </button>
@@ -908,7 +1100,7 @@ export function App() {
                     className={`card-tab-btn ${cardTab === "chat" ? "active" : ""}`}
                     onClick={() => setCardTab("chat")}
                   >
-                    <MessageSquare size={13} /> {isBossCard ? "Boss 对话" : "邮件与对话"}
+                    <MessageSquare size={13} /> 沟通记录
                     {messages.length > 0 ? <span className="tab-count">{messages.length}</span> : null}
                   </button>
                 </div>
@@ -953,18 +1145,17 @@ export function App() {
                               }`}
                               style={{ fontFamily: "var(--font-mono)" }}
                             >
-                              {getCardSourceKind(current) === "boss_chat"
-                                ? "Boss · 消息列表"
-                                : isBossCard
-                                  ? "Boss · 岗位扫描"
-                                  : `官网 / ATS · ${current.provider}`}
+                              {SOURCE_LABELS[getCardSourceKind(current)]}
                             </span>
                             {current.boss_meta?.unread_count ? (
                               <span className="badge crimson">未读 {current.boss_meta.unread_count}</span>
                             ) : current.boss_meta?.awaiting_reply ? (
                               <span className="badge amber">待回复</span>
                             ) : null}
-                            <span style={{ fontWeight: 700, fontSize: 13.5, color: "var(--ink-soft)" }}>
+                            <span
+                              style={{ fontWeight: 600, fontSize: 13.5, color: "var(--ink-soft)" }}
+                              title={current.title}
+                            >
                               {current.company}
                             </span>
                             {current.company_intel?.resolved_company &&
@@ -977,7 +1168,9 @@ export function App() {
                           </div>
                         </div>
 
-                        <h1 className="identity-title">{current.title}</h1>
+                        {showRoleTitle ? (
+                          <div className="identity-title">{current.title}</div>
+                        ) : null}
 
                         <div className="meta-pill-row">
                           {current.pool_tier === "target" || current.status === "watching" ? (
@@ -1007,13 +1200,13 @@ export function App() {
                           ) : null}
                           {current.salary ? (
                             <span className="stat-pill">
-                              <span className="stat-pill-k">薪资</span>
+                              <span className="stat-pill-k">范围</span>
                               <span className="stat-pill-v">{current.salary}</span>
                             </span>
                           ) : null}
                           {current.boss_meta?.initiated_by ? (
                             <span className="stat-pill">
-                              <span className="stat-pill-k">沟通来源</span>
+                              <span className="stat-pill-k">来源</span>
                               <span className="stat-pill-v">{current.boss_meta.initiated_by}</span>
                             </span>
                           ) : null}
@@ -1022,13 +1215,13 @@ export function App() {
                               <span className="stat-pill-k">联系人</span>
                               <span className="stat-pill-v">
                                 {current.boss_meta.boss_name}
-                                {current.boss_meta.boss_title ? ` · ${current.boss_meta.boss_title}` : ""}
+                                {sanitizeContactTitle(current.boss_meta.boss_title) ? ` · ${sanitizeContactTitle(current.boss_meta.boss_title)}` : ""}
                               </span>
                             </span>
                           ) : null}
                           {current.contact_email ? (
                             <span className="stat-pill">
-                              <span className="stat-pill-k">投递邮箱</span>
+                              <span className="stat-pill-k">联系邮箱</span>
                               <span className="stat-pill-v">{current.contact_email}</span>
                             </span>
                           ) : null}
@@ -1148,7 +1341,7 @@ export function App() {
                           {current.pros.length > 0 ? (
                             current.pros.map((p, i) => <li key={i}>{p}</li>)
                           ) : (
-                            <li style={{ color: "var(--muted)" }}>基础匹配，可切换至「岗位描述」查看详情。</li>
+                            <li style={{ color: "var(--muted)" }}>基础匹配，可切换至「详情说明」查看完整内容。</li>
                           )}
                         </ul>
                       </div>
@@ -1192,39 +1385,22 @@ export function App() {
                   </div>
                 ) : cardTab === "jd" ? (
                   <div className="white-panel full-tab-panel">
-                    <div className="panel-head">
-                      <div className="panel-title-wrap">
-                        <div className="icon-tile blue">
-                          <Briefcase size={15} />
-                        </div>
-                        <div>
-                          <div className="panel-heading">{current.title}</div>
-                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                            {current.company}
-                            {current.city && current.city !== "unspecified" ? ` · ${current.city}` : ""}
-                            {current.salary ? ` · ${current.salary}` : ""}
-                          </div>
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        {isBossCard && isLikelyTruncatedJd(current.sections.description) ? (
-                          <span className="badge amber">JD 可能截断</span>
-                        ) : isBossCard && current.tags?.includes("boss:full_jd") ? (
-                          <span className="badge emerald">完整 JD</span>
-                        ) : null}
-                        {isBossCard && (current.url || current.boss_meta?.job_id || current.boss_meta?.security_id) ? (
+                    {isBossCard && (current.url || current.boss_meta?.job_id || current.boss_meta?.security_id) ? (
+                      <div className="panel-head" style={{ justifyContent: "flex-end", paddingBottom: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          {isLikelyTruncatedJd(current.sections.description) ? (
+                            <span className="badge amber">内容可能截断</span>
+                          ) : current.tags?.includes("boss:full_jd") ? (
+                            <span className="badge emerald">完整内容</span>
+                          ) : null}
                           <button
                             className="btn btn-xs"
                             disabled={Boolean(busyAction)}
                             onClick={async () => {
                               setBusyAction("refresh_jd");
-                              showToast("正在从 Boss 拉取完整 JD…");
                               try {
-                                const res = await api.refreshBossJd(current.id);
-                                showToast(res.message);
+                                await api.refreshBossJd(current.id);
                                 await refresh();
-                              } catch (err) {
-                                showToast(`拉取失败：${err instanceof Error ? err.message : String(err)}`);
                               } finally {
                                 setBusyAction(null);
                               }
@@ -1235,13 +1411,16 @@ export function App() {
                             ) : (
                               <RefreshCw size={11} />
                             )}
-                            拉取完整 JD
+                            补全详情
                           </button>
-                        ) : null}
-                        <span className="badge mono">{current.provider}</span>
+                        </div>
                       </div>
-                    </div>
-                    <pre className="prose-jd prose-spacious">{current.sections.description}</pre>
+                    ) : null}
+                    <pre className="prose-jd prose-spacious">
+                      {current.sections.description
+                        .replace(/^Recruiter:\s*/gm, "Contact: ")
+                        .replace(/招聘者|招聘HR|招聘专员|猎头顾问/g, "联系人")}
+                    </pre>
                   </div>
                 ) : cardTab === "intel" ? (
                   <div className="white-panel full-tab-panel">
@@ -1251,7 +1430,7 @@ export function App() {
                           <FlaskConical size={15} />
                         </div>
                         <div>
-                          <div className="panel-heading">公司与岗位背调简报</div>
+                          <div className="panel-heading">背景调研简报</div>
                           <div style={{ fontSize: 12, color: "var(--muted)" }}>
                             {current.company_intel?.resolved_company || current.company} ·{" "}
                             {current.company_intel?.cache_hit ||
@@ -1335,52 +1514,285 @@ export function App() {
                     ) : null}
                   </div>
                 ) : (
-                  <div className="white-panel full-tab-panel">
-                    <div className="panel-head">
+                  <div className="white-panel full-tab-panel boss-chat-panel">
+                    {/* Complete Recruiter + Position Context Header */}
+                    <div className="panel-head boss-chat-head">
                       <div className="panel-title-wrap">
-                        <div className="icon-tile purple">
-                          <MessageSquare size={15} />
+                        <div className="boss-avatar-tile">
+                          {(current.boss_meta?.boss_name || current.company || "B").slice(0, 1)}
                         </div>
-                        <div>
-                          <div className="panel-heading">
-                            {isBossCard ? "Boss 直聘对话记录" : "邮件与沟通记录"}
+                        <div style={{ minWidth: 0 }}>
+                          <div className="panel-heading" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <span>
+                              {isBossCard
+                                ? current.boss_meta?.boss_name
+                                  ? `${current.boss_meta.boss_name}${sanitizeContactTitle(current.boss_meta.boss_title) ? ` · ${sanitizeContactTitle(current.boss_meta.boss_title)}` : ""}`
+                                  : "会话记录"
+                                : "邮件与沟通记录"}
+                            </span>
+                            {isBossCard ? (
+                              <span className="boss-live-pill">
+                                <span className="boss-live-dot" /> 实时通道
+                              </span>
+                            ) : null}
                           </div>
-                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                            {current.company} · {current.title}
+                          <div className="boss-context-sub">
+                            <span title={current.title}>{current.company}</span>
+                            {showRoleTitle ? (
+                              <>
+                                <span>·</span>
+                                <span>{current.title}</span>
+                              </>
+                            ) : null}
+                            {current.salary && showRoleTitle ? (
+                              <>
+                                <span>·</span>
+                                <span className="boss-salary-chip">{current.salary}</span>
+                              </>
+                            ) : null}
+                            {current.city && current.city !== "unspecified" ? (
+                              <>
+                                <span>·</span>
+                                <span>{current.city}</span>
+                              </>
+                            ) : null}
                           </div>
                         </div>
                       </div>
-                      <span className="badge mono">{messages.length} 轮</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {current.boss_meta?.greeted ? <span className="badge purple">已开场</span> : null}
+                        {current.boss_meta?.applied ? <span className="badge emerald">已发资料</span> : null}
+                        {current.boss_meta?.wechat_requested ? <span className="badge blue">已换微信</span> : null}
+                        <span className="badge mono">{messages.length} 轮</span>
+                      </div>
                     </div>
+
+                    {/* Quick AI Screening Questions Strip (1-click insert into reply box) */}
+                    {isBossCard && current.open_questions.length > 0 ? (
+                      <div className="boss-quick-prompts">
+                        <span className="boss-quick-label">
+                          <Sparkles size={11} /> 建议反问（点击填入回复）：
+                        </span>
+                        <div className="boss-quick-chips">
+                          {current.open_questions.slice(0, 2).map((q, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className="boss-prompt-chip"
+                              title={q}
+                              onClick={() => {
+                                setSenderRole("me");
+                                setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${q}` : q));
+                                inputRef.current?.focus();
+                              }}
+                            >
+                              Q{idx + 1}: {q.length > 46 ? `${q.slice(0, 46)}…` : q}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="chat-stream chat-stream-spacious">
                       {messages.length === 0 ? (
                         <div className="empty-inline">
                           {isBossCard
-                            ? "暂无 Boss 历史对话。可在下方直接发送打招呼/消息，或点「同步 Boss 消息」拉取记录。"
-                            : "暂无邮件或沟通记录。在下方直接输入邮件正文，点击「发送邮件」即可自动附带简历投递或生成 .eml 草稿。"}
+                            ? "暂无历史沟通记录。可在下方直接输入消息点击「实时发送」，或点「同步消息」拉取最新记录。"
+                            : "暂无邮件或沟通记录。在下方直接输入邮件正文，点击「发送邮件」即可发送或生成 .eml 草稿。"}
                         </div>
                       ) : (
-                        messages.map((m) => (
-                          <div
-                            key={m.id}
-                            className={`chat-bubble-wrap ${m.role === "me" ? "me" : "other"}`}
-                          >
-                            <div className="chat-meta">
-                              {m.role === "me"
-                                ? "我"
-                                : m.role === "recruiter"
-                                  ? "对方 / HR"
-                                  : m.role === "assistant"
-                                    ? "AI 助手"
-                                    : "系统"}{" "}
-                              · {m.channel} · {m.ts.slice(11, 16)}
+                        messages.map((m, idx) => {
+                          const parsed = isBossCard ? parseBossRichMessage(m) : { kind: "text" as const, text: m.content };
+                          const dateLabel = formatLocalDateLabel(m.ts);
+                          const prevDateLabel = idx > 0 ? formatLocalDateLabel(messages[idx - 1]!.ts) : "";
+                          const showDateDivider = Boolean(dateLabel && dateLabel !== prevDateLabel);
+                          const timeStr = formatLocalTime(m.ts);
+                          const senderLabel =
+                            m.role === "me"
+                              ? "我"
+                              : m.role === "recruiter"
+                                ? current.boss_meta?.boss_name || "对方"
+                                : m.role === "assistant"
+                                  ? "AI 助手"
+                                  : "系统";
+
+                          return (
+                            <div key={m.id} className="chat-row-group">
+                              {showDateDivider ? (
+                                <div className="chat-date-divider">
+                                  <span>{dateLabel}</span>
+                                </div>
+                              ) : null}
+
+                              {parsed.kind === "greeting" ? (
+                                <div className="boss-system-card">
+                                  <div className="boss-system-card-top">
+                                    <Briefcase size={13} />
+                                    <span>{parsed.text}</span>
+                                    <span className="boss-system-time">{timeStr}</span>
+                                  </div>
+                                  <div className="boss-system-card-job">
+                                    <span>{current.title}</span>
+                                    {current.salary ? <span className="boss-salary-chip">{current.salary}</span> : null}
+                                    <span>{current.company}</span>
+                                  </div>
+                                </div>
+                              ) : parsed.kind === "resume_request" || parsed.kind === "resume_sent" ? (
+                                <div className={`chat-bubble-wrap ${m.role === "me" ? "me" : "other"}`}>
+                                  <div className="chat-meta">
+                                    {senderLabel} · {timeStr}
+                                  </div>
+                                  <div
+                                    className={`boss-rich-card ${
+                                      m.delivery === "failed"
+                                        ? "failed"
+                                        : parsed.kind === "resume_sent"
+                                          ? "sent"
+                                          : "request"
+                                    }`}
+                                  >
+                                    <div className="boss-rich-card-head">
+                                      <div
+                                        className={`boss-rich-icon ${
+                                          m.delivery === "failed"
+                                            ? "crimson"
+                                            : parsed.kind === "resume_sent"
+                                              ? "emerald"
+                                              : "amber"
+                                        }`}
+                                      >
+                                        <FileCheck2 size={16} />
+                                      </div>
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div className="boss-rich-title">
+                                          {m.delivery === "failed" ? "附件资料未送达" : parsed.title}
+                                        </div>
+                                        <div className="boss-rich-sub">
+                                          {m.delivery === "failed"
+                                            ? (m.delivery_error || "暂不可发送")
+                                                .replace(/BOSS\s*/gi, "")
+                                                .replace(/发简历|求简历/g, "发送资料")
+                                            : parsed.subtitle}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="boss-rich-card-foot">
+                                      <span className="boss-rich-tag">
+                                        {parsed.kind === "resume_sent" ? "附件资料卡片" : "资料请求卡片"}
+                                      </span>
+                                      {parsed.kind === "resume_request" ? (
+                                        current.boss_meta?.applied ? (
+                                          <span className="badge emerald">
+                                            <CheckCircle2 size={11} /> 已发送
+                                          </span>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            className="btn btn-primary btn-xs"
+                                            disabled={!canSendResume}
+                                            title={!canSendResume ? resumeDisabledReason : undefined}
+                                            onClick={() => handleBossQuickAction("send_resume")}
+                                          >
+                                            <FileCheck2 size={11} />
+                                            同意并发送资料
+                                          </button>
+                                        )
+                                      ) : (
+                                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                          {m.delivery === "delivered" ? (
+                                            <span className="delivery-dot delivered" title="已确认送达" />
+                                          ) : m.delivery === "failed" ? (
+                                            <button
+                                              type="button"
+                                              className="delivery-dot failed"
+                                              title={`未送达：${m.delivery_error || "校验未通过"}${canSendResume ? "（点击重试）" : ""}`}
+                                              onClick={() => {
+                                                if (canSendResume) handleBossQuickAction("send_resume");
+                                              }}
+                                            />
+                                          ) : null}
+                                          {m.delivery === "failed" ? (
+                                            <span className="badge crimson">未送达</span>
+                                          ) : (
+                                            <span className="badge emerald">
+                                              <CheckCircle2 size={11} /> 已发送
+                                            </span>
+                                          )}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : parsed.kind === "wechat" ? (
+                                <div className={`chat-bubble-wrap ${m.role === "me" ? "me" : "other"}`}>
+                                  <div className="chat-meta">
+                                    {senderLabel} · {timeStr}
+                                  </div>
+                                  <div className={`boss-rich-card ${m.delivery === "failed" ? "failed" : "wechat"}`}>
+                                    <div className="boss-rich-card-head">
+                                      <div className={`boss-rich-icon ${m.delivery === "failed" ? "crimson" : "blue"}`}>
+                                        <MessageCircle size={16} />
+                                      </div>
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div className="boss-rich-title">
+                                          {m.delivery === "failed" ? "微信交换未送达" : parsed.title}
+                                        </div>
+                                        <div className="boss-rich-sub">
+                                          {m.delivery === "failed"
+                                            ? (m.delivery_error || "暂不可交换微信").replace(/BOSS\s*/gi, "")
+                                            : parsed.subtitle}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="boss-rich-card-foot">
+                                      <span className="boss-rich-tag">联系方式卡片</span>
+                                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                        {m.delivery === "delivered" ? (
+                                          <span className="delivery-dot delivered" title="已确认送达" />
+                                        ) : m.delivery === "failed" ? (
+                                          <button
+                                            type="button"
+                                            className="delivery-dot failed"
+                                            title={`未送达：${m.delivery_error || "校验未通过"}${canExchangeWechat ? "（点击重试）" : ""}`}
+                                            onClick={() => {
+                                              if (canExchangeWechat) handleBossQuickAction("exchange_wechat");
+                                            }}
+                                          />
+                                        ) : null}
+                                        {m.delivery === "failed" ? (
+                                          <span className="badge crimson">未送达</span>
+                                        ) : (
+                                          <span className="badge blue">微信</span>
+                                        )}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className={`chat-bubble-wrap ${m.role === "me" ? "me" : "other"}`}>
+                                  <div className="chat-meta">
+                                    {senderLabel} · {m.channel} · {timeStr}
+                                  </div>
+                                  <div className="chat-bubble-line">
+                                    <div className={`chat-bubble ${m.role === "me" ? "me" : m.role === "assistant" ? "assistant" : "recruiter"}`}>
+                                      {parsed.text}
+                                    </div>
+                                    {m.role === "me" && m.delivery === "delivered" ? (
+                                      <span className="delivery-dot delivered" title="已确认送达" />
+                                    ) : m.role === "me" && m.delivery === "failed" ? (
+                                      <button
+                                        type="button"
+                                        className="delivery-dot failed"
+                                        title={`发送失败：${m.delivery_error || "后台校验未通过"}（点击重试）`}
+                                        onClick={() => handleBossQuickAction("send_message", parsed.text)}
+                                      />
+                                    ) : null}
+                                  </div>
+                                </div>
+                              )}
                             </div>
-                            <div className={`chat-bubble ${m.role === "me" ? "me" : m.role === "assistant" ? "assistant" : "recruiter"}`}>
-                              {m.content}
-                            </div>
-                          </div>
-                        ))
+                          );
+                        })
                       )}
                       <div ref={chatEndRef} />
                     </div>
@@ -1418,28 +1830,30 @@ export function App() {
                           disabled={Boolean(busyAction)}
                           onClick={() => handleBossQuickAction("greet")}
                         >
-                          <Hand size={13} /> {current.boss_meta?.greeted ? "已打招呼" : "打招呼"}
+                          <Hand size={13} /> {current.boss_meta?.greeted ? "已开场" : "发起沟通"}
                         </button>
                         <button
                           className="action-pill emerald"
-                          disabled={Boolean(busyAction)}
+                          disabled={!canSendResume}
+                          title={!canSendResume ? `暂不可发送资料（${resumeDisabledReason}）` : "向对方发送附件资料"}
                           onClick={() => handleBossQuickAction("send_resume")}
                         >
-                          <FileCheck2 size={13} /> {current.boss_meta?.applied ? "已发简历" : "发送简历"}
+                          <FileCheck2 size={13} /> {current.boss_meta?.applied ? "已发资料" : "发送资料"}
                         </button>
                         <button
                           className="action-pill blue"
-                          disabled={Boolean(busyAction)}
+                          disabled={!canExchangeWechat}
+                          title={!canExchangeWechat ? `暂不可换微信（${wechatDisabledReason}）` : "发起交换微信"}
                           onClick={() => handleBossQuickAction("exchange_wechat")}
                         >
-                          <MessageCircle size={13} /> {current.boss_meta?.wechat_requested ? "已请求微信" : "交换微信"}
+                          <MessageCircle size={13} /> {current.boss_meta?.wechat_requested ? "已换微信" : "换微信"}
                         </button>
                         <button
                           className="action-pill"
                           disabled={Boolean(busyAction)}
                           onClick={() => handleBossQuickAction("sync_chat")}
                         >
-                          <RefreshCw size={12} className={busyAction === "sync_chat" ? "spin" : ""} /> 同步 Boss 消息
+                          <RefreshCw size={12} className={busyAction === "sync_chat" ? "spin" : ""} /> 同步消息
                         </button>
                         <button
                           className="action-pill"
@@ -1456,14 +1870,14 @@ export function App() {
                           disabled={Boolean(busyAction)}
                           onClick={handleAiDraft}
                         >
-                          <Sparkles size={13} /> AI 写求职邮件
+                          <Sparkles size={13} /> AI 写邮件
                         </button>
                         <button
                           className="action-pill blue"
                           disabled={Boolean(busyAction)}
                           onClick={() => handleSendEmail()}
                         >
-                          <Mail size={13} /> 发送邮件 (附简历)
+                          <Mail size={13} /> 发送邮件
                         </button>
                         <button
                           className="action-pill"
@@ -1525,9 +1939,9 @@ export function App() {
                     }}
                     placeholder={
                       !isBossCard && emailMode
-                        ? "直接输入邮件正文（后端自动处理收件人、主题与简历附件；或点上方「AI 写求职邮件」）…"
+                        ? "直接输入邮件正文（后端自动处理收件人、主题与附件；或点上方「AI 写邮件」）…"
                         : senderRole === "recruiter"
-                          ? "粘贴对方 / HR 的回复内容，记入对话历史…"
+                          ? "粘贴对方的回复内容，记入对话历史…"
                           : "输入下一段对话、备注，或留空点右侧直接转入跟进中…"
                     }
                   />
@@ -1579,6 +1993,17 @@ export function App() {
 
                     <div className="dialog-submit-group">
                       <span className="char-counter">{draft.length}/2000</span>
+                      {isBossCard && draft.trim() && senderRole === "me" && current.stage !== "99_archive" ? (
+                        <button
+                          type="button"
+                          className="tool-chip"
+                          disabled={Boolean(busyAction)}
+                          onClick={() => handlePrimarySubmit({ localOnly: true })}
+                          title="不打开 BOSS 浏览器，仅保存到本地对话记录"
+                        >
+                          仅记备注
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className={`send-primary-btn ${
@@ -1587,13 +2012,15 @@ export function App() {
                             : !isBossCard && emailMode && draft.trim()
                               ? "blue"
                               : draft.trim()
-                                ? ""
+                                ? isBossCard && senderRole === "me"
+                                  ? "blue"
+                                  : ""
                                 : "emerald"
                         }`}
                         disabled={Boolean(busyAction)}
                         onClick={() => handlePrimarySubmit()}
                       >
-                        {busyAction === "send" || busyAction === "send_email" ? (
+                        {busyAction === "send" || busyAction === "send_email" || busyAction === "send_message" ? (
                           <Loader2 size={13} className="spin" />
                         ) : current.stage === "99_archive" ? (
                           <RotateCcw size={13} />
@@ -1607,7 +2034,9 @@ export function App() {
                           : !isBossCard && emailMode && draft.trim()
                             ? "发送邮件"
                             : draft.trim()
-                              ? "发送记录"
+                              ? isBossCard && senderRole === "me"
+                                ? "实时发送"
+                                : "本地记录"
                               : "入池跟进"}
                       </button>
                     </div>

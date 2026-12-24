@@ -291,6 +291,9 @@ button, input, select, textarea {
   flex-shrink: 0;
 }
 .source-dot.all { background: var(--ink); }
+.source-dot.freelance_feeds { background: #10b981; }
+.source-dot.upwork_ego_lite { background: #14a800; }
+.source-dot.boss_side_hustle { background: #f59e0b; }
 .source-dot.boss_search { background: var(--purple); }
 .source-dot.boss_chat { background: var(--amber); }
 .source-dot.hiring_radar { background: var(--blue); }
@@ -539,12 +542,12 @@ button, input, select, textarea {
 .status-pill.amber .s-dot { background: var(--amber); }
 
 .identity-title {
-  margin: 8px 0 6px;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  line-height: 1.25;
+  margin: 4px 0 4px;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+  line-height: 1.4;
 }
 
 .meta-pill-row {
@@ -841,6 +844,298 @@ button, input, select, textarea {
   background: var(--purple-soft);
   color: var(--ink);
   border-bottom-left-radius: 4px;
+}
+
+.chat-bubble-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.delivery-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: none;
+  padding: 0;
+  display: inline-block;
+}
+
+.delivery-dot.delivered {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+}
+
+.delivery-dot.failed {
+  background: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25);
+  cursor: pointer;
+}
+
+/* ============ Rich Boss Dialogue Panel & Cards ============ */
+.boss-chat-head {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.boss-avatar-tile {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.24), rgba(59, 130, 246, 0.22));
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.boss-context-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.boss-context-sub strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.boss-salary-chip {
+  color: #10b981;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.boss-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+.boss-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+}
+
+.boss-quick-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px dashed var(--border);
+  margin-bottom: 10px;
+}
+
+.boss-quick-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.boss-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.boss-prompt-chip {
+  text-align: left;
+  font-size: 11.5px;
+  line-height: 1.35;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--stage);
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.boss-prompt-chip:hover {
+  border-color: var(--purple);
+  color: var(--ink);
+}
+
+.chat-row-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-date-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 6px 0 4px;
+}
+
+.chat-date-divider span {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.boss-system-card {
+  align-self: center;
+  width: min(520px, 100%);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.boss-system-card-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.boss-system-time {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.boss-system-card-job {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.8px;
+  font-weight: 600;
+  color: var(--ink);
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+
+.boss-rich-card {
+  width: min(360px, 100%);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.boss-rich-card.request {
+  border-color: rgba(245, 158, 11, 0.38);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.09), var(--surface-soft));
+}
+
+.boss-rich-card.sent {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.1), var(--surface-soft));
+}
+
+.boss-rich-card.wechat {
+  border-color: rgba(59, 130, 246, 0.4);
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.09), var(--surface-soft));
+}
+
+.boss-rich-card.failed {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.07), var(--surface-soft));
+}
+
+.boss-rich-icon.crimson {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.boss-rich-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+}
+
+.boss-rich-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.boss-rich-icon.amber {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+
+.boss-rich-icon.emerald {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+
+.boss-rich-icon.blue {
+  background: rgba(59, 130, 246, 0.16);
+  color: #3b82f6;
+}
+
+.boss-rich-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.boss-rich-sub {
+  font-size: 11.8px;
+  color: var(--muted);
+  line-height: 1.45;
+  margin-top: 3px;
+}
+
+.boss-rich-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 13px;
+  border-top: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.boss-rich-tag {
+  font-size: 10.8px;
+  color: var(--muted);
+  font-weight: 500;
 }
 
 /* ============ Row 3: Bottom Dialog Box (Inspired directly by Image 1's Bottom-Left Card) ============ */
